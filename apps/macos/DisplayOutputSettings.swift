@@ -132,7 +132,8 @@ final class DisplayOutputSettings: ObservableObject {
             } ?? [],
             selectionChanged: DisplaySize(text: output) != chosenOutput || step != scaleStep,
             modeApplied: observedMode?.hiDPISize == choice?.selected,
-            overrideUpdatedSinceBoot: overrideUpdatedSinceBoot)
+            overrideUpdatedSinceBoot: overrideUpdatedSinceBoot,
+            allowsOverride: modeService.allowsOverrideInstallation)
     }
 
     enum CommitResult {

@@ -114,3 +114,27 @@ reboot a display/driver can reject a particular custom size.
 
 Do not introduce a second viewport model, a client-size status file,
 or redundant background display-state polling.
+
+
+## Built-in display protection
+
+Custom overrides are now restricted to supported external physical displays.
+The UI and privileged installer both check CoreGraphics built-in status and
+recognized virtual display identifiers. Existing modes remain selectable;
+missing modes on protected displays do not offer creation or restart.
+
+### Recovering a previous built-in display override
+
+If native scaling changed after creating a custom HiDPI mode in an older
+MacRemote version, quit MacRemote and identify the affected display's exact
+vendor/product override in `/Library/Displays/Contents/Resources/Overrides`.
+Inspect the previous copies in
+`/Library/Application Support/MacRemote/DisplayOverrideBackups`.
+Using Finder with administrator authorization, preserve a copy of the current
+file outside the Overrides directory. Restore the known original file if one
+existed before MacRemote modified it; otherwise move only the confirmed
+MacRemote-created file out of Overrides. Do not move other vendors' files or
+modify `/System/Library/Displays`. Restart macOS, then choose Default in System
+Settings > Displays. If ownership or the original state is uncertain, stop
+and inspect the file before changing it. Upgrading does not automatically
+remove or overwrite existing files because they may belong to another tool.

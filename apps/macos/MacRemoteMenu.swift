@@ -30,6 +30,7 @@ struct MacRemoteMenu: View {
         case .install: "Create \(draftMode?.label ?? "selected") HiDPI…"
         case .restartRequired: "Restart Mac to load HiDPI"
         case .unsupported: "HiDPI unavailable"
+        case .protectedDisplay: "Use an existing display mode"
         case .apply: "Apply display settings"
         case .applied: "Applied"
         }
@@ -44,7 +45,7 @@ struct MacRemoteMenu: View {
                               serverRunning: controller.isRunning) == .restartRequired {
                 controller.restartForOutputChange()
             }
-        case .invalid, .applied, .restartRequired, .unsupported:
+        case .invalid, .applied, .restartRequired, .unsupported, .protectedDisplay:
             break
         }
     }
@@ -320,6 +321,10 @@ struct MacRemoteMenu: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+        case .protectedDisplay:
+            Text("Custom HiDPI modes are disabled on built-in and recognized virtual displays to protect native display settings. Choose an available scale.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         case .invalid:
             Text("Enter an even 16:9 resolution (e.g. 1920 × 1080 or 2304 × 1296).")
                 .font(.caption2)

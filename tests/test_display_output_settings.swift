@@ -41,6 +41,20 @@ struct DisplayOutputRegression {
         let selected = second[2]
         let empty = Set<DisplaySize>()
         testExistingModeMatching()
+        precondition(!DisplayModeService.allowsOverride(isBuiltin: true, vendor: 0x610, product: 0xa062))
+        precondition(DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0x610, product: 0xa062))
+        precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0x4d52, product: 0x4844))
+        precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0x1234, product: 0x76697274))
+        precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0, product: 1))
+        precondition(DisplayChoiceAction.next(target: selected, supported: empty,
+                    configured: empty, selectionChanged: true, modeApplied: false,
+                    allowsOverride: false) == .protectedDisplay)
+        precondition(DisplayChoiceAction.next(target: selected, supported: empty,
+                    configured: [selected], selectionChanged: true, modeApplied: false,
+                    allowsOverride: false) == .protectedDisplay)
+        precondition(DisplayChoiceAction.next(target: selected, supported: [selected],
+                    configured: empty, selectionChanged: true, modeApplied: false,
+                    allowsOverride: false) == .apply)
         precondition(DisplayChoiceAction.next(target: selected, supported: empty,
                     configured: empty, selectionChanged: true, modeApplied: false) == .install)
         precondition(DisplayChoiceAction.next(target: selected, supported: empty,

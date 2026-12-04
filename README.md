@@ -74,7 +74,7 @@ These preview packages use a **fixed self-signed release certificate (`Ahang Ope
 
 ### Retina, without a one-size-fits-all desktop
 
-MacRemote separates **transport pixels** from **macOS logical desktop pixels**. Pick an RDP output such as 1920 × 1080, then choose **100%, 105%, 110%, 120%, 135%, 150%, 175% or 200%** Mac UI scaling. It reuses matching existing HiDPI modes; a missing mode can be created on demand and loaded after a macOS restart.
+MacRemote separates **transport pixels** from **macOS logical desktop pixels**. Pick an RDP output such as 1920 × 1080, then choose **100%, 105%, 110%, 120%, 135%, 150%, 175% or 200%** Mac UI scaling. It reuses matching existing HiDPI modes; a missing mode can be created on demand for supported external physical displays and loaded after a macOS restart. Built-in panels and recognized virtual displays only use existing modes. See [recovery instructions](docs/adr/0010-hidpi-output-scaling.md#recovering-a-previous-built-in-display-override) if an older version affected native scaling.
 
 <p align="center">
   <a href="docs/assets/macremote-hidpi-scales.png"><img src="docs/assets/macremote-hidpi-scales.png" width="380" alt="MacRemote's actual 8-level HiDPI scaling menu"></a>

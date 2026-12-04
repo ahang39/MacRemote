@@ -74,7 +74,7 @@ Windows 本来就自带好用的远程桌面。MacRemote 做的事情很直接�
 
 ### Retina 缩放，不再被传输分辨率绑住
 
-比如 RDP 输出选择 **1920 × 1080**，Mac 界面可以单独选择 **100%、105%、110%、120%、135%、150%、175%、200%**。能复用现有 HiDPI 模式就直接复用；缺少的分辨率按需创建，重启 macOS 加载后再应用。
+比如 RDP 输出选择 **1920 × 1080**，Mac 界面可以单独选择 **100%、105%、110%、120%、135%、150%、175%、200%**。能复用现有 HiDPI 模式就直接复用；仅支持的外接物理显示器可以按需创建缺少的分辨率，重启 macOS 后再应用。内置屏幕和已识别的虚拟显示器仅使用已有模式。如果旧版本影响了本机默认缩放，请参考[恢复步骤](docs/adr/0010-hidpi-output-scaling.md#recovering-a-previous-built-in-display-override)。
 
 <p align="center">
   <a href="docs/assets/macremote-hidpi-scales.png"><img src="docs/assets/macremote-hidpi-scales.png" width="380" alt="MacRemote 八档 HiDPI 缩放下拉菜单实拍"></a>

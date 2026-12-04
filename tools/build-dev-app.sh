@@ -234,6 +234,8 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
   -o "$bundle/Contents/MacOS/MacRemote"
 xcrun swiftc -O -parse-as-library -swift-version 5 \
   -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
+  "$repo/apps/macos/DisplayModels.swift" \
+  "$repo/apps/macos/DisplayModeService.swift" \
   "$repo/apps/macos/DisplayOverrideTool.swift" \
   -o "$bundle/Contents/MacOS/macremote-display-overrides"
 xcrun swiftc -O -parse-as-library -swift-version 5 \

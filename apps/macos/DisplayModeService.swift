@@ -3,6 +3,23 @@ import Foundation
 import Darwin
 
 struct DisplayModeService {
+    // Built-in panels use Apple-owned mode tables; virtual displays belong
+    // to their creator. Never generate persistent overrides for either.
+    static func allowsOverride(isBuiltin: Bool, vendor: UInt32, product: UInt32) -> Bool {
+        !isBuiltin && vendor != 0 && product != 0 &&
+            product != 0x76697274 && !(vendor == 0x4d52 && product == 0x4844)
+    }
+
+    static func allowsOverride(for display: CGDirectDisplayID) -> Bool {
+        allowsOverride(isBuiltin: CGDisplayIsBuiltin(display) != 0,
+                       vendor: CGDisplayVendorNumber(display),
+                       product: CGDisplayModelNumber(display))
+    }
+
+    var allowsOverrideInstallation: Bool {
+        Self.allowsOverride(for: CGMainDisplayID())
+    }
+
     // WindowServer can revert a transient CGDisplaySetDisplayMode call.
     func applyPersistentMode(_ mode: CGDisplayMode) -> CGError {
         let display = CGMainDisplayID()

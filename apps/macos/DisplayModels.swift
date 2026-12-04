@@ -152,13 +152,15 @@ enum DisplayModeDefinitions {
 }
 
 enum DisplayChoiceAction: Equatable {
-    case invalid, install, restartRequired, unsupported, apply, applied
+    case invalid, install, restartRequired, unsupported, protectedDisplay, apply, applied
 
     static func next(target: DisplaySize?, supported: Set<DisplaySize>,
                      configured: Set<DisplaySize>, selectionChanged: Bool,
-                     modeApplied: Bool, overrideUpdatedSinceBoot: Bool = true) -> Self {
+                     modeApplied: Bool, overrideUpdatedSinceBoot: Bool = true,
+                     allowsOverride: Bool = true) -> Self {
         guard let target else { return .invalid }
         if !supported.contains(target) {
+            guard allowsOverride else { return .protectedDisplay }
             guard configured.contains(target) else { return .install }
             // SLSDetectDisplays does not reload a newly written display override.
             // After a reboot, a still-hidden mode may be unsupported by macOS.

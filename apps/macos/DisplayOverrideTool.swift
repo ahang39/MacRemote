@@ -21,6 +21,10 @@ enum DisplayOverrideInstaller {
             return (w, h)
         }
         let display = CGMainDisplayID()
+        guard DisplayModeService.allowsOverride(for: display) else {
+            throw NSError(domain: "MacRemote Display Modes", code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Custom HiDPI overrides are not supported on built-in or virtual displays. Use an existing macOS display mode."])
+        }
         let vendor = Int(CGDisplayVendorNumber(display))
         let product = Int(CGDisplayModelNumber(display))
         guard vendor > 0, product > 0 else {
