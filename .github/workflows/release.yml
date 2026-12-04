@@ -1,0 +1,225 @@
+name: Signed macOS Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'ahang39/MacRemote'
+    runs-on: macos-15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release source and version
+        id: version
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' apps/macos/Info.plist)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fxq "project(MacRemote VERSION $version LANGUAGES C OBJC)" CMakeLists.txt
+          prerelease=false
+          if [[ "$EVENT" == push ]]; then
+            [[ "$REF_TYPE" == tag ]]
+            [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?$ ]]
+            [[ "${REF_NAME%%-*}" == "v$version" ]]
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main
+            if [[ "$REF_NAME" == *-preview.* ]]; then prerelease=true; fi
+          else
+            [[ "$REF_TYPE" == branch && "$REF_NAME" == main ]]
+          fi
+          python3 tools/check-public-source.py
+          printf 'version=%s\nprerelease=%s\n' "$version" "$prerelease" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: validate
+    name: Build and test / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: brew install cmake ninja pkg-config
+      - name: Build and run native tests without release credentials
+        shell: bash
+        env:
+          MACREMOTE_TARGET_ARCH: ${{ matrix.arch }}
+          MACREMOTE_BUILD_JOBS: 2
+          MACREMOTE_SIGN_IDENTITY: "-"
+        run: |
+          set -euo pipefail
+          ./tools/build-dev-app.sh
+          apps=(.build/output/MacRemote-*.app)
+          [[ "${#apps[@]}" == 1 && -d "${apps[0]}" ]]
+          tar -czf "$RUNNER_TEMP/MacRemote.app.tar.gz" -C .build/output "${apps[0]##*/}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-app-${{ matrix.arch }}
+          path: ${{ runner.temp }}/MacRemote.app.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: [validate, build]
+    name: Sign and audit / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned-app-${{ matrix.arch }}
+          path: ${{ runner.temp }}/unsigned
+      - name: Extract and verify build artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP/unsigned/MacRemote.app.tar.gz" -C "$RUNNER_TEMP/app"
+          apps=("$RUNNER_TEMP"/app/MacRemote-*.app)
+          [[ "${#apps[@]}" == 1 && -d "${apps[0]}" ]]
+          codesign --verify --deep --strict "${apps[0]}"
+      - name: Sign with fixed release identity
+        shell: bash
+        env:
+          SIGNING_P12_BASE64: ${{ secrets.MACREMOTE_SIGNING_P12_BASE64 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.MACREMOTE_SIGNING_P12_PASSWORD }}
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$SIGNING_P12_BASE64" && -n "$SIGNING_P12_PASSWORD" ]]
+          work=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXXXX")
+          keychain="$work/release.keychain-db"
+          signer='Ahang Open Source Release Signing'
+          fingerprint=888E31C3E87518E7E7AA9E332E72B880A9353ADF
+          cleanup() {
+            if [[ -f "$work/cert.pem" ]]; then
+              sudo security remove-trusted-cert -d "$work/cert.pem" >/dev/null 2>&1 || true
+            fi
+            security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            rm -rf -- "$work"
+          }
+          trap cleanup EXIT
+          printf '%s' "$SIGNING_P12_BASE64" | /usr/bin/base64 -D > "$work/signing.p12"
+          unset SIGNING_P12_BASE64
+          keychain_password=$(openssl rand -hex 32)
+          echo "::add-mask::$keychain_password"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 1200 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$work/signing.p12" -k "$keychain" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          unset SIGNING_P12_PASSWORD
+          rm -f "$work/signing.p12"
+          security find-certificate -c "$signer" -p "$keychain" > "$work/cert.pem"
+          actual=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//;s/://g')
+          [[ "$actual" == "$fingerprint" ]]
+          # This is a self-signed certificate, trusted for code signing only
+          # on this disposable hosted runner; no trust change on user Macs.
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$keychain" "$work/cert.pem"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          unset keychain_password
+          security find-identity -v -p codesigning "$keychain" | grep -F "$fingerprint"
+          apps=("$RUNNER_TEMP"/app/MacRemote-*.app)
+          app="${apps[0]}"
+          # Re-sign inside-out, preserving the native server's entitlements.
+          sign() { codesign --force --options runtime --timestamp=none --keychain "$keychain" --sign "$fingerprint" "$@"; }
+          for dylib in "$app"/Contents/Frameworks/*.dylib "$app"/Contents/Frameworks/ossl-modules/*.dylib; do
+            sign "$dylib"
+          done
+          sign --entitlements apps/macos/server-dev.entitlements "$app/Contents/MacOS/macremote-server"
+          for binary in macremote-display-overrides macremote-display-activate MacRemote; do
+            sign "$app/Contents/MacOS/$binary"
+          done
+          sign "$app"
+          codesign --verify --deep --strict "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "Authority=$signer"
+          # Audit and package before the temporary trust/keychain are removed.
+          mkdir "$RUNNER_TEMP/release"
+          name="MacRemote-v$VERSION-macos-$ARCH.dmg"
+          python3 tools/package-dmg.py --app "${apps[0]}" --arch "$ARCH" --release-identity 'Ahang Open Source Release Signing' --out "$RUNNER_TEMP/release/$name"
+          cd "$RUNNER_TEMP/release"
+          shasum -a 256 "$name" > "$name.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-dmg-${{ matrix.arch }}
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [validate, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: signed-dmg-*
+          merge-multiple: true
+          path: release
+      - name: Verify both architectures and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release
+          files=()
+          for arch in arm64 x86_64; do
+            name="MacRemote-v$VERSION-macos-$arch.dmg"
+            test -s "$name" && test -s "$name.sha256"
+            sha256sum --check "$name.sha256"
+            files+=("$name" "$name.sha256")
+          done
+          flags=()
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
+          # Draft first: a failed asset upload never exposes a partial release.
+          # Existing releases are not overwritten.
+          gh release create "$TAG" "${files[@]}" --repo "$REPO" --verify-tag --draft \
+            --title "MacRemote $TAG" --generate-notes "${flags[@]}"
+          gh release edit "$TAG" --repo "$REPO" --draft=false
