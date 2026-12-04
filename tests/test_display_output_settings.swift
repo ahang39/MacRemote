@@ -46,6 +46,13 @@ struct DisplayOutputRegression {
         precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0x4d52, product: 0x4844))
         precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0x1234, product: 0x76697274))
         precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0, product: 1))
+        precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0x756e6b6e, product: 0x1234))
+        precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0x1234, product: 0x717))
+        precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0xffff_ffff, product: 0x1234))
+        precondition(!DisplayModeService.allowsOverride(isBuiltin: false, vendor: 0x1234, product: 0xffff_ffff))
+        precondition(DisplayModeService.isRecognizedVirtualDisplay(vendor: 0x4d52, product: 0x4844))
+        precondition(DisplayModeService.isRecognizedVirtualDisplay(vendor: 0x1234, product: 0x76697274))
+        precondition(!DisplayModeService.isRecognizedVirtualDisplay(vendor: 0x610, product: 0xa062))
         precondition(DisplayChoiceAction.next(target: selected, supported: empty,
                     configured: empty, selectionChanged: true, modeApplied: false,
                     allowsOverride: false) == .protectedDisplay)

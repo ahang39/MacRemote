@@ -3,11 +3,22 @@ import Foundation
 import Darwin
 
 struct DisplayModeService {
+    private static let unknownVendorID: UInt32 = 0x756e6b6e // 'unkn' / kDisplayVendorIDUnknown
+    private static let genericProductID: UInt32 = 0x717     // kDisplayProductIDGeneric
+    private static let invalidDisplayID: UInt32 = 0xffff_ffff
+
+    static func isRecognizedVirtualDisplay(vendor: UInt32, product: UInt32) -> Bool {
+        product == 0x76697274 || (vendor == 0x4d52 && product == 0x4844)
+    }
+
     // Built-in panels use Apple-owned mode tables; virtual displays belong
-    // to their creator. Never generate persistent overrides for either.
+    // to their creator; unknown/generic IDs act as system-wide fallbacks.
+    // Never generate persistent overrides for any of them.
     static func allowsOverride(isBuiltin: Bool, vendor: UInt32, product: UInt32) -> Bool {
-        !isBuiltin && vendor != 0 && product != 0 &&
-            product != 0x76697274 && !(vendor == 0x4d52 && product == 0x4844)
+        !isBuiltin &&
+            vendor != 0 && vendor != unknownVendorID && vendor != invalidDisplayID &&
+            product != 0 && product != genericProductID && product != invalidDisplayID &&
+            !isRecognizedVirtualDisplay(vendor: vendor, product: product)
     }
 
     static func allowsOverride(for display: CGDirectDisplayID) -> Bool {
@@ -24,10 +35,10 @@ struct DisplayModeService {
     func applyPersistentMode(_ mode: CGDisplayMode) -> CGError {
         let display = CGMainDisplayID()
         // BetterDisplay/other virtual display modes belong to their creator.
-        let isVirtual = CGDisplayModelNumber(display) == 0x76697274 ||
-            (CGDisplayVendorNumber(display) == 0x4d52 &&
-             CGDisplayModelNumber(display) == 0x4844)
-        if isVirtual { return .failure }
+        if Self.isRecognizedVirtualDisplay(vendor: CGDisplayVendorNumber(display),
+                                           product: CGDisplayModelNumber(display)) {
+            return .failure
+        }
         var config: CGDisplayConfigRef?
         let begun = CGBeginDisplayConfiguration(&config)
         guard begun == .success, let config else {

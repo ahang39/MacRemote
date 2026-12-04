@@ -160,7 +160,9 @@ final class DisplayOutputSettings: ObservableObject {
         let target = resolved.selected
         guard let nativeMode = modeService.supportedHiDPI(target) else {
             refreshDisplayState()
-            message = "HiDPI mode \(target.label) is unavailable. Create it or restart macOS to load it."
+            message = modeService.allowsOverrideInstallation
+                ? "HiDPI mode \(target.label) is unavailable. Create it or restart macOS to load it."
+                : "HiDPI mode \(target.label) is unavailable on this display. Choose an existing macOS display mode."
             return .rejected
         }
 
