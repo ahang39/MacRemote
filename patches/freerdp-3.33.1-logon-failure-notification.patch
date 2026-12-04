@@ -1,8 +1,16 @@
 diff --git a/libfreerdp/core/info.c b/libfreerdp/core/info.c
-index 638cd53..644cd6f 100644
+index 638cd53..7b4c2d1 100644
 --- a/libfreerdp/core/info.c
 +++ b/libfreerdp/core/info.c
-@@ -1614,13 +1614,13 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
+@@ -754,6 +754,7 @@ static BOOL rdp_read_info_packet(rdpRdp* rdp, wStream* s, UINT16 tpktlength)
+ 	settings->RemoteConsoleAudio = ((flags & INFO_REMOTECONSOLEAUDIO) != 0);
+ 	settings->CompressionEnabled = ((flags & INFO_COMPRESSION) != 0);
+ 	settings->LogonNotify = ((flags & INFO_LOGONNOTIFY) != 0);
++	settings->LogonErrors = ((flags & INFO_LOGONERRORS) != 0);
+ 	settings->MouseHasWheel = ((flags & INFO_MOUSE_HAS_WHEEL) != 0);
+ 	settings->DisableCtrlAltDel = ((flags & INFO_DISABLECTRLALTDEL) != 0);
+ 	settings->ForceEncryptedCsPdu = ((flags & INFO_FORCE_ENCRYPTED_CS_PDU) != 0);
+@@ -1614,13 +1615,13 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
  	if (info->haveCookie)
  	{
  		FieldsPresent |= LOGON_EX_AUTORECONNECTCOOKIE;
@@ -18,7 +26,7 @@ index 638cd53..644cd6f 100644
  	}
  
  	if (!Stream_EnsureRemainingCapacity(s, Size))
-@@ -1645,7 +1645,7 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
+@@ -1645,7 +1646,7 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
  		Stream_Write_UINT32(s, info->ErrorNotificationData); /* ErrorNotificationData (4 bytes) */
  	}
  
@@ -26,6 +34,33 @@ index 638cd53..644cd6f 100644
 +	Stream_Zero(s, 570); /* Never transmit uninitialized padding. */
  	return TRUE;
  }
+ 
+diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
+index 9f0b81b..d4c2a10 100644
+--- a/server/shadow/Mac/mac_shadow.c
++++ b/server/shadow/Mac/mac_shadow.c
+@@ -550,17 +550,21 @@ static int mac_shadow_pam_authenticate(WINPR_ATTR_UNUSED rdpShadowSubsystem* sub
+ 	}
+ 
+ 	/* checkpw takes the password as given (use_first_pass), it does not ask */
++	int result = -1;
+ 	status = pam_set_item(handle, PAM_AUTHTOK, password);
+ 	if (status == PAM_SUCCESS)
+ 		status = pam_authenticate(handle, 0);
+ 	if (status == PAM_SUCCESS)
++	{
+ 		status = pam_acct_mgmt(handle, 0);
++		result = (status == PAM_SUCCESS) ? 1 : -2;
++	}
+ 
+ 	if (status != PAM_SUCCESS)
+ 		WLog_ERR(TAG, "login as '%s' failed: %s", user, pam_strerror(handle, status));
+ 
+ 	pam_end(handle, status);
+-	return (status == PAM_SUCCESS) ? 1 : -1;
++	return result;
+ }
+ #endif
  
 diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
 index 32bb286..e69a111 100644
@@ -39,26 +74,31 @@ index 32bb286..e69a111 100644
  #include <freerdp/utils/gfx.h>
  #include <freerdp/channels/drdynvc.h>
  
-@@ -686,9 +687,29 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
+@@ -686,9 +687,36 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
  			         "client authentication failure: %d (ClientInfo username=%s password=%s)",
  			         authStatus, Username && Username[0] ? "present" : "missing",
  			         Password && Password[0] ? "present" : "missing");
 -			/* Say why before the connection goes, or the client takes it for a network
 -			 * failure and keeps reconnecting with the same wrong password. */
 -			freerdp_set_error_info(peer->context->rdp, ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES);
-+			/* Missing ClientInfo credentials and a PAM rejection are logon
-+			 * failures, not evidence of insufficient remote-access privileges.
-+			 * Send the standard logon notification before the fail-closed
-+			 * disconnect. The client controls whether it offers another prompt.
++			/* Missing ClientInfo credentials and PAM authentication failures are
++			 * logon failures, not evidence of insufficient remote-access privileges.
++			 * Only a post-authentication authorization denial (authStatus == -2)
++			 * maps to ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES. Send the standard
++			 * logon notification when the client advertised INFO_LOGONERRORS.
 +			 * STATUS_LOGON_FAILURE is deliberately generic: do not disclose
 +			 * whether a particular account or password exists. */
++			const BOOL authorizationDenied = (authStatus == -2);
 +			logon_info_ex failure = { 0 };
 +			failure.haveErrorInfo = TRUE;
-+			failure.ErrorNotificationType = 0xC000006D; /* STATUS_LOGON_FAILURE */
-+			failure.ErrorNotificationData = LOGON_FAILED_OTHER;
++			failure.ErrorNotificationType =
++			    authorizationDenied ? 0xFFFFFFFFu /* ERROR_CODE_ACCESS_DENIED */
++			                        : 0xC000006Du /* STATUS_LOGON_FAILURE */;
++			failure.ErrorNotificationData = authorizationDenied ? 0 : LOGON_FAILED_OTHER;
 +			rdpContext* context = peer->context;
 +			BOOL notified = FALSE;
 +			if (freerdp_settings_get_uint32(settings, FreeRDP_RdpVersion) >= RDP_VERSION_5_PLUS &&
++			    freerdp_settings_get_bool(settings, FreeRDP_LogonErrors) &&
 +			    context->update && context->update->SaveSessionInfo)
 +			{
 +				notified = context->update->SaveSessionInfo(
@@ -66,9 +106,11 @@ index 32bb286..e69a111 100644
 +			}
 +			WLog_INFO(TAG, "MacRemote: logon failure notification %s",
 +			          notified ? "sent" : "unavailable");
-+			/* Keep a generic disconnect reason for clients that do not handle
-+			 * logon notifications; never claim access privileges are missing. */
-+			freerdp_set_error_info(context->rdp, ERRINFO_SERVER_DENIED_CONNECTION);
++			/* Keep a generic disconnect reason for authentication failures;
++			 * reserve ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES for authorization denial. */
++			freerdp_set_error_info(context->rdp, authorizationDenied
++			                                         ? ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES
++			                                         : ERRINFO_SERVER_DENIED_CONNECTION);
  			WINPR_ASSERT(peer->Close);
  			if (!peer->Close(peer))
  				WLog_WARN(TAG, "failed to send the disconnect sequence to the client");
