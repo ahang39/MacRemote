@@ -10,13 +10,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/tag/v0.3.2-preview.1"><img src="https://img.shields.io/badge/release-v0.3.2--alpha-D48752" alt="v0.3.2 alpha"></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.3.3-D48752" alt="v0.3.3"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-444444?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-%26%20Intel-444444" alt="Apple Silicon and Intel">
   <a href="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml"><img src="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml/badge.svg" alt="Source checks"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/tag/v0.3.2-preview.1"><strong>Download for macOS</strong></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><strong>Download for macOS</strong></a>
   &nbsp;·&nbsp; <a href="#get-started">Get started</a>
   &nbsp;·&nbsp; <a href="#features">Features</a>
   &nbsp;·&nbsp; <a href="README.zh-CN.md">简体中文</a>
@@ -40,12 +40,12 @@ Windows already has an excellent RDP client. MacRemote gives your **existing, lo
 
 ## Get started
 
-**Latest preview: [v0.3.2-preview.1](https://github.com/ahang39/MacRemote/releases/tag/v0.3.2-preview.1)** · macOS 14 or newer.
+**Latest release: [v0.3.3](https://github.com/ahang39/MacRemote/releases/tag/v0.3.3)** · macOS 14 or newer.
 
 | Your Mac | Download |
 | --- | --- |
-| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.3.2-preview.1/MacRemote-v0.3.2-macos-arm64.dmg)** |
-| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.3.2-preview.1/MacRemote-v0.3.2-macos-x86_64.dmg)** |
+| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.3.3/MacRemote-v0.3.3-macos-arm64.dmg)** |
+| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.3.3/MacRemote-v0.3.3-macos-x86_64.dmg)** |
 
 1. Open the DMG and drag **MacRemote.app** into **Applications**. Grant **Screen & System Audio Recording** when prompted.
 2. Start the RDP server from the menu bar (default **TCP 3389**).
@@ -56,7 +56,7 @@ For diagnostics when mstsc does not prompt, use python3 tools/make-mstsc-profile
 These preview packages use a **fixed self-signed release certificate (`Ahang Open Source Release Signing`)** and are **not notarized**. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway**. When upgrading from earlier `v0.2.x` ad-hoc builds, macOS may ask you to remove and re-grant **Screen & System Audio Recording** (and **Accessibility**) once because the signing identity changed; future updates signed with the same release certificate will keep a consistent identity. Connect over a trusted private network or VPN; don't expose TCP 3389 directly to the Internet.
 
 > [!NOTE]
-> The [v0.3.2-preview.1 release](https://github.com/ahang39/MacRemote/releases/tag/v0.3.2-preview.1) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
+> The [v0.3.3 release](https://github.com/ahang39/MacRemote/releases/tag/v0.3.3) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
 
 ## Features
 
@@ -116,7 +116,7 @@ The menu-bar app uses an automatic virtual-screen fallback **only when macOS has
 
 ## Build from source
 
-**v0.3.2 updates:** Fixed Windows `mstsc` audio negotiation (`rdpsnd`) by offering Opus, native macOS AudioToolbox AAC-LC (`WAVE_FORMAT_AAC_MS`), and 48 kHz 16-bit stereo PCM; High (LAN) mode now streams zero-resample lossless PCM while Low (WAN) mode live-switches without disconnecting to 48 kbps Opus or 64 kbps AAC-LC; fixed GitHub Actions `source-checks` Swift file list.
+**v0.3.3 updates:** Protected built-in panels, recognized virtual displays, and unknown/generic display IDs from custom HiDPI overrides; replaced misleading insufficient-privileges errors on missing/invalid RDP credentials with standard logon failure notifications (gated on `INFO_LOGONERRORS`) while preserving `ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES` for post-authentication authorization denial; added automated signed dual-architecture macOS release workflows.
 
 On macOS 14+ with Xcode Command Line Tools, CMake, Ninja, pkg-config, Perl and Python 3:
 

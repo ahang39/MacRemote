@@ -217,9 +217,14 @@ jobs:
             files+=("$name" "$name.sha256")
           done
           flags=()
-          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
+          edit_flags=(--draft=false)
+          if [[ "$PRERELEASE" == true ]]; then
+            flags+=(--prerelease)
+          else
+            edit_flags+=(--latest)
+          fi
           # Draft first: a failed asset upload never exposes a partial release.
           # Existing releases are not overwritten.
           gh release create "$TAG" "${files[@]}" --repo "$REPO" --verify-tag --draft \
-            --title "MacRemote $TAG" --generate-notes "${flags[@]}"
-          gh release edit "$TAG" --repo "$REPO" --draft=false
+            --title "$TAG" --generate-notes "${flags[@]}"
+          gh release edit "$TAG" --repo "$REPO" "${edit_flags[@]}"
