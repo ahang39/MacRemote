@@ -77,6 +77,10 @@ def main():
                 assert "login as '__macremote_invalid_account__' refused" in server_text, (
                     "Expected upstream macOS Shadow PAM username callback not observed"
                 )
+                assert "MacRemote: logon failure notification sent" in server_text, (
+                    "Expected RDP logon failure notification before disconnect"
+                )
+                assert "ClientInfo username=present password=present" in server_text
                 assert all(marker not in client_text for marker in
                            ("FIRST_FRAME_MS", "TEST_LOGIN_FRAME")), (
                     "Unexpected rendered desktop frame despite rejected account"

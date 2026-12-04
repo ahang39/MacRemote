@@ -1,0 +1,74 @@
+diff --git a/libfreerdp/core/info.c b/libfreerdp/core/info.c
+index 638cd53..644cd6f 100644
+--- a/libfreerdp/core/info.c
++++ b/libfreerdp/core/info.c
+@@ -1614,13 +1614,13 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
+ 	if (info->haveCookie)
+ 	{
+ 		FieldsPresent |= LOGON_EX_AUTORECONNECTCOOKIE;
+-		Size += 28;
++		Size += 4 + 28; /* cbFieldData + cookie */
+ 	}
+ 
+ 	if (info->haveErrorInfo)
+ 	{
+ 		FieldsPresent |= LOGON_EX_LOGONERRORS;
+-		Size += 8;
++		Size += 4 + 8; /* cbFieldData + error info */
+ 	}
+ 
+ 	if (!Stream_EnsureRemainingCapacity(s, Size))
+@@ -1645,7 +1645,7 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
+ 		Stream_Write_UINT32(s, info->ErrorNotificationData); /* ErrorNotificationData (4 bytes) */
+ 	}
+ 
+-	Stream_Seek(s, 570);
++	Stream_Zero(s, 570); /* Never transmit uninitialized padding. */
+ 	return TRUE;
+ }
+ 
+diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
+index 32bb286..e69a111 100644
+--- a/server/shadow/shadow_client.c
++++ b/server/shadow/shadow_client.c
+@@ -31,6 +31,7 @@
+ #include <winpr/interlocked.h>
+ 
+ #include <freerdp/log.h>
++#include <freerdp/session.h>
+ #include <freerdp/utils/gfx.h>
+ #include <freerdp/channels/drdynvc.h>
+ 
+@@ -686,9 +687,29 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
+ 			         "client authentication failure: %d (ClientInfo username=%s password=%s)",
+ 			         authStatus, Username && Username[0] ? "present" : "missing",
+ 			         Password && Password[0] ? "present" : "missing");
+-			/* Say why before the connection goes, or the client takes it for a network
+-			 * failure and keeps reconnecting with the same wrong password. */
+-			freerdp_set_error_info(peer->context->rdp, ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES);
++			/* Missing ClientInfo credentials and a PAM rejection are logon
++			 * failures, not evidence of insufficient remote-access privileges.
++			 * Send the standard logon notification before the fail-closed
++			 * disconnect. The client controls whether it offers another prompt.
++			 * STATUS_LOGON_FAILURE is deliberately generic: do not disclose
++			 * whether a particular account or password exists. */
++			logon_info_ex failure = { 0 };
++			failure.haveErrorInfo = TRUE;
++			failure.ErrorNotificationType = 0xC000006D; /* STATUS_LOGON_FAILURE */
++			failure.ErrorNotificationData = LOGON_FAILED_OTHER;
++			rdpContext* context = peer->context;
++			BOOL notified = FALSE;
++			if (freerdp_settings_get_uint32(settings, FreeRDP_RdpVersion) >= RDP_VERSION_5_PLUS &&
++			    context->update && context->update->SaveSessionInfo)
++			{
++				notified = context->update->SaveSessionInfo(
++				    context, INFO_TYPE_LOGON_EXTENDED_INF, &failure);
++			}
++			WLog_INFO(TAG, "MacRemote: logon failure notification %s",
++			          notified ? "sent" : "unavailable");
++			/* Keep a generic disconnect reason for clients that do not handle
++			 * logon notifications; never claim access privileges are missing. */
++			freerdp_set_error_info(context->rdp, ERRINFO_SERVER_DENIED_CONNECTION);
+ 			WINPR_ASSERT(peer->Close);
+ 			if (!peer->Close(peer))
+ 				WLog_WARN(TAG, "failed to send the disconnect sequence to the client");

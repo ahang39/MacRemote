@@ -51,7 +51,7 @@ Windows 本来就自带好用的远程桌面。MacRemote 做的事情很直接�
 2. 从菜单栏启动 RDP 服务，默认监听 **TCP 3389**。
 3. Windows 首次使用 `mstsc /prompt /v:Mac的IP:3389` 打开原生凭据窗口。验证服务端证书后，输入 Mac 用户名和密码。如果 Windows 提供保存选项，之后可用 `mstsc /v:Mac的IP:3389` 或已保存的 RDP 文件连接。
 
-如果 mstsc 不弹密码框，可用 python3 tools/make-mstsc-profile.py --host Mac的IP --output MacRemote.rdp 做诊断，但客户端缓存和策略可能阻止弹框；2026 年 4 月后未签名 .rdp 文件还会增加发布者警告。零配置方案仍在验证，见 docs/qa/2026-11-19-mstsc-credential-prompt.md。
+如果 mstsc 不弹密码框，可用 python3 tools/make-mstsc-profile.py --host Mac的IP --output MacRemote.rdp 做诊断，但客户端缓存和策略可能阻止弹框；2026 年 4 月后未签名 .rdp 文件还会增加发布者警告。零配置方案仍在验证，见 docs/qa/2026-11-19-mstsc-credential-prompt.md。 如果 Windows 仍未传递凭据，可在 Windows 凭据管理器中添加目标为 `TERMSRV/主机名或IP` 的 Mac 账户凭据后重连，目标须与 mstsc 地址一致。不要将密码写进命令或 RDP 文件。
 
 当前 DMG 使用**固定自签名发布证书（`Ahang Open Source Release Signing`），尚未经过 Apple 公证**。首次启动被阻止时，在「系统设置 → 隐私与安全性 → 仍要打开」中允许。从旧版 `v0.2.x`（Ad-hoc 签名）升级时，由于代码签名身份变化，macOS 可能需要你在隐私设置中先移除再重新勾选一次「屏幕与系统音频录制」（以及「辅助功能」）；后续同证书更新可保持身份稳定，通常不再需要重复授权。建议通过可信局域网或 VPN 使用，不要把 RDP 端口直接暴露到公网。
 

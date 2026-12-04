@@ -43,6 +43,7 @@ patches=(
   freerdp-3.33.1-mstsc-color-depth.patch
   freerdp-3.33.1-pam-before-desktop-channels.patch
   freerdp-3.33.1-h264-streaming.patch
+  freerdp-3.33.1-logon-failure-notification.patch
 )
 patch_fingerprint="$(
   for name in "$patches[@]"; do

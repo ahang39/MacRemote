@@ -45,6 +45,20 @@ reuse. Case 1 can use RDP automatic reconnection. Separately check rejection of 
 invalid credentials before desktop channels start. An NLA-required client should fail
 negotiation with the TLS/PAM build. See the [NLA experiment](qa/2026-11-20-native-nla-rollout.md#credential-reuse-regression-primary-evidence-and-decision).
 
+### Initial Windows login without saved credentials
+
+Use a clean mstsc profile and a dedicated test target with no stored TERMSRV
+credential. Verify the first connection with the host only and with `/prompt`.
+For missing credentials and wrong credentials, inspect only field presence and
+the logon failure notification; the connection must close before desktop,
+input, clipboard or audio access. The client must not claim insufficient
+privileges merely because credentials were absent. Check whether mstsc offers
+native credential re-entry; this behavior is client-dependent and a server-side
+logon error is not proof of a native retry dialog. Verify a correct saved
+credential still connects and reconnects. If host-only login still cannot obtain
+credentials, use the documented Windows credential prompt or Credential Manager
+workaround and treat zero-configuration login as open.
+
 ### Clipboard and IME verification
 
 Distinguish **one paste with extra blank lines** from **two paste actions**. Test synthetic CRLF/LF/CR fixtures bidirectionally, including blank lines, repeated update events, rich/plain format precedence, clipboard manager, and 微信输入法 clipboard enabled/disabled in a test environment. Trace only **metadata** (format IDs, event generations, request counts), never user clipboard content. See [ADR-0004](adr/0004-clipboard-interoperability.md).
