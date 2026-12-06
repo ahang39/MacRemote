@@ -3,10 +3,10 @@
 </p>
 
 <h1 align="center">MacRemote</h1>
-<p align="center"><strong>Windows 自带远程桌面，直接连接你的 Mac。</strong></p>
+<p align="center"><strong>双向原生 macOS 远程桌面（标准 RDP 服务端 + 客户端一体化）。</strong></p>
 <p align="center">
-  打开 `mstsc`，就能操作 Mac 当前的桌面。<br>
-  不用安装专门的 Windows 客户端，不用注册新账号，也不需要云端中转。
+  既可以用 Windows 自带 <code>mstsc</code> 直接连上你的 Mac，也可以从 Mac 原生远控 Windows 或其他 Mac。<br>
+  标准 RDP 协议，不用注册云账号，不需要中转服务器。
 </p>
 
 <p align="center">
@@ -18,25 +18,27 @@
 <p align="center">
   <a href="https://github.com/ahang39/MacRemote/releases/latest"><strong>下载 MacRemote</strong></a>
   &nbsp;·&nbsp; <a href="#下载安装">下载安装</a>
+  &nbsp;·&nbsp; <a href="#原生-rdp-客户端connect">原生客户端</a>
   &nbsp;·&nbsp; <a href="#主要功能">主要功能</a>
   &nbsp;·&nbsp; <a href="README.md">English</a>
 </p>
 
 <p align="center">
-  <a href="docs/assets/macremote-settings.png"><img src="docs/assets/macremote-settings.png" width="380" alt="MacRemote 真实菜单栏界面：实时会话速率与延迟、高/低带宽模式、远程音量、RDP 输出分辨率与 HiDPI 缩放"></a>
+  <a href="docs/assets/macremote-settings.png"><img src="docs/assets/macremote-settings.png" width="350" alt="MacRemote 共享此 Mac 菜单栏界面：实时速率、高/低带宽模式、远程音量与 HiDPI 缩放"></a>
+  &nbsp;&nbsp;
+  <a href="docs/assets/macremote-connect.png"><img src="docs/assets/macremote-connect.png" width="350" alt="MacRemote 连接页面：已保存设备、可折叠新建连接、Windows 账号预设与默认 RDP 打开方式开关"></a>
 </p>
-<p align="center"><sub>真实 macOS 菜单栏界面 · 内网实时连接状态 · 本机账户信息已模糊处理</sub></p>
+<p align="center"><sub>克制的单入口菜单栏界面 · <strong>Share this Mac</strong>（被控端服务）与 <strong>Connect</strong>（原生远控客户端）</sub></p>
 
 ## 为什么选择 MacRemote？
 
-Windows 本来就自带好用的远程桌面。MacRemote 做的事情很直接：**让 Mac 当前已登录的桌面支持标准 RDP 连接**，保留你的键盘习惯、剪贴板以及显示设置。
+一个自包含原生 Mac 应用，同时解决**被 Windows 远控**与**从 Mac 远控 Windows / Mac**两件事：
 
-- **Windows 零额外客户端。** 打开 `mstsc`，输入 Mac 地址，使用已有 Mac 账户密码登录。
-- **保留日常操作习惯。** 原生键鼠、双向文本与图片剪贴板，以及内置 Karabiner-Elements 基础映射规则兼容。
-- **让 Retina 显示更舒服。** RDP 传输分辨率和 Mac 桌面 HiDPI 缩放分开设置，不必为了放大界面同步提高传输像素数。
-- **高/低两档带宽，按设备实时切换。** **高带宽（内网）** 支持最高 60 fps / 100 Mbps VideoToolbox H.264（不设峰值限流）与 **48 kHz / 16-bit 立体声无损 PCM** 音频；**低带宽（≤200 KB/s 外网）** 通过 15 fps 限帧、VideoToolbox 峰值限速、服务端令牌桶限流，在线无缝切换为压缩音频（FreeRDP 48 kbps Opus / Windows `mstsc` 原生 AudioToolbox 64 kbps AAC-LC），以总流量 200 KB/s 为目标。
-- **断开后停止采集。** 首个 RDP 客户端连接后才启动屏幕和系统音频采集，最后一个客户端断开便停止，减少空闲资源占用。
-- **原生 Mac 体验。** 小巧的 SwiftUI 菜单栏界面，安装包自带运行依赖，目标机器不需要安装 Homebrew。
+- **Windows 零额外客户端（共享此 Mac）。** 直接打开 Windows 自带 `mstsc` 连接你当前已登录的 Mac 桌面，走 TLS + macOS PAM 认证，支持独立 Retina HiDPI 缩放、无损/压缩音频与 Karabiner 规则兼容。
+- **原生远控 Windows 与其他 Mac（连接）。** 内置独立进程客户端 `MacRemoteClient.app`（Metal + VideoToolbox `AVC444v2` 硬解），关闭或重启远程窗口完全不影响本机 `macremote-server` 持续运行。
+- **双端统一高/低带宽模式。** 被控端和控制端统一提供 **High Bandwidth**（高画质高流畅）与 **Low Bandwidth**（低流量流畅），支持在线实时切换。
+- **可控接管 `.rdp` 与 `rdp://`。** 菜单栏一键切换 MacRemote 为系统默认 RDP 打开方式（或一键还原 Windows App），对非白名单主机弹安全确认，禁止静默挂载本地磁盘。
+- **开箱即用。** 双架构（Apple Silicon / Intel）独立打包，内置隔离的 Server / Client 两套 FreeRDP 3.33.1 运行时，无需安装 Homebrew。
 
 ## 下载安装
 
@@ -47,72 +49,103 @@ Windows 本来就自带好用的远程桌面。MacRemote 做的事情很直接�
 | Apple Silicon（M1/M2/M3/M4 等） | **[Apple Silicon 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.8.0/MacRemote-v0.8.0-macos-arm64.dmg)** |
 | Intel（x86_64） | **[Intel 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.8.0/MacRemote-v0.8.0-macos-x86_64.dmg)** |
 
-1. 打开 DMG，将 **MacRemote.app** 拖进「应用程序」，按提示授予「屏幕与系统音频录制」权限。
-2. 从菜单栏启动 RDP 服务，默认监听 **TCP 3389**。
-3. Windows 首次使用 `mstsc /prompt /v:Mac的IP:3389` 打开原生凭据窗口。验证服务端证书后，输入 Mac 用户名和密码。如果 Windows 提供保存选项，之后可用 `mstsc /v:Mac的IP:3389` 或已保存的 RDP 文件连接。
+1. 打开 DMG，将 **MacRemote.app** 拖进「应用程序」。
+2. **被控（共享此 Mac）：** 按提示授予「屏幕与系统音频录制」权限，开启顶部开关（默认监听 **TCP 3389**）；在 Windows 使用 `mstsc /prompt /v:Mac的IP:3389` 并输入 Mac 账号密码连接。
+3. **主控（连接其他电脑）：** 切换到菜单栏 **Connect** 页，输入主机地址（或直接拖入 `.rdp` 文件），按需选择 **Microsoft / Local / Domain** 账号类型后点击 **Connect**。
 
-如果 mstsc 不弹密码框，可用 python3 tools/make-mstsc-profile.py --host Mac的IP --output MacRemote.rdp 做诊断，但客户端缓存和策略可能阻止弹框；2026 年 4 月后未签名 .rdp 文件还会增加发布者警告。零配置方案仍在验证，见 docs/qa/2026-11-19-mstsc-credential-prompt.md。 如果 Windows 仍未传递凭据，可在 Windows 凭据管理器中添加目标为 `TERMSRV/主机名或IP` 的 Mac 账户凭据后重连，目标须与 mstsc 地址一致。不要将密码写进命令或 RDP 文件。
+如果 Windows `mstsc` 不弹密码框，可用 `python3 tools/make-mstsc-profile.py --host Mac的IP --output MacRemote.rdp` 辅助诊断，或在 Windows 凭据管理器中添加目标为 `TERMSRV/主机名或IP` 的 Mac 凭据后重连。不要将密码明文写入命令或 `.rdp` 文件。
 
-当前 DMG 使用**固定自签名发布证书（`Ahang Open Source Release Signing`），尚未经过 Apple 公证**。首次启动被阻止时，在「系统设置 → 隐私与安全性 → 仍要打开」中允许。从旧版 `v0.2.x`（Ad-hoc 签名）升级时，由于代码签名身份变化，macOS 可能需要你在隐私设置中先移除再重新勾选一次「屏幕与系统音频录制」（以及「辅助功能」）；后续同证书更新可保持身份稳定，通常不再需要重复授权。建议通过可信局域网或 VPN 使用，不要把 RDP 端口直接暴露到公网。
+当前 DMG 使用**固定自签名发布证书（`Ahang Open Source Release Signing`），尚未经过 Apple 公证**。首次启动被阻止时，在「系统设置 → 隐私与安全性 → 仍要打开」中允许。从旧版 `v0.2.x`（Ad-hoc 签名）升级时，由于代码签名身份变化，macOS 可能需要你在隐私设置中先移除再重新勾选一次「屏幕与系统音频录制」（以及「辅助功能」）；后续同证书更新可保持身份稳定。建议在可信局域网或 VPN 中使用，不要把 TCP 3389 直接暴露到公网。
 
 > [!NOTE]
 > [v0.8.0 Release](https://github.com/ahang39/MacRemote/releases/tag/v0.8.0) 的源码压缩包与安装包对应同一源码版本。旧 v0.2.0 标签保留历史状态，不再修改。
+
+## 原生 RDP 客户端（`Connect`）
+
+<p align="center">
+  <a href="docs/assets/macremote-session-hud.png"><img src="docs/assets/macremote-session-hud.png" width="760" alt="MacRemote 原生 RDP 客户端深色烟熏悬浮控制栏与可选右上角性能角标"></a>
+</p>
+<p align="center"><sub>深色烟熏自动隐藏悬浮控制栏（顶部）与可选常驻极简性能角标（右下预览）</sub></p>
+
+- **Metal + VideoToolbox 硬件管线：** 支持 `RDPGFX` `AVC444v2` / `AVC420` 硬解、RDPEUDP 多传输加速、CoreAudio 低延迟音频、双向文本/图片剪贴板，以及 `disp` 窗口动态分辨率。
+- **4K 安全上限 HiDPI 与超宽屏适配：** 首次按主屏比例开窗并记住窗口尺寸；高带宽模式自动将超宽 2x 分辨率等比封顶在 `3840 × 2160` 以内并折算 Windows DPI（兼顾清晰度与 H.264 编码器宽度上限），顶部支持一键切换 `HiDPI` / `1x`。
+- **断线自动重连与 UDP→TCP 回退：** 会话中途遇网络或 UDP 隧道抖动时保留最后一帧画面并自动重连；若 UDP 短时间内断流则自动回退纯 TCP 保持稳定，彻底中断时支持原地点击 **Reconnect**。
+- **自动隐藏悬浮栏与实时性能监控：** 连上 2.5 秒后自动收起为顶部微光拉手，鼠标触顶唤出；支持 **`⌃⌥H`** 钉住/取消钉住顶部栏、**`⌃⌥I`** 开关右上角极简性能角标（实时显示 `FPS · 码率 · 延迟 · UDP/TCP · 编解码`）。
+- **Windows 账号预设与钥匙串存储：** 内置 **Microsoft**（自动补 `MicrosoftAccount` 域并提示使用账号密码而非 PIN）、**Local / Mac** 与 **Domain** 三档预设；密码与 TLS 证书信任指纹存于 macOS 钥匙串。
+- **安全可控的网页唤起接管：** `Default RDP app` 开关可按需接管 `.rdp` 文件与 `rdp://` 链接（不抢注 `ms-rd://` / `ms-avd://`），非白名单主机必须经确认卡片放行且禁止静默重定向本地磁盘。
+
+### 快捷键归属规则（Mac 本地 vs 远程 Windows）
+
+| 快捷键 | 普通模式（默认 · 贴合 Mac 习惯） | 游戏模式（`⌃⌥G`） |
+| --- | --- | --- |
+| `Cmd+Tab` / `Cmd+Space` / `Ctrl+←→` | **Mac 本地**（切应用 / 聚焦 / 切换桌面） | **远程 Win**（需授权辅助功能） |
+| `Cmd+Q` / `⌃⌥W` | **MacRemote 客户端**（退出 / 关闭当前会话窗） | 先按 `⌃⌥G` 解锁 |
+| `⌃⌥G` / `⌃⌥H` / `⌃⌥I` | **MacRemote 悬浮栏**（游戏锁定 / 钉住栏 / 性能角标） | 同左（`⌃⌥G` 随时可退出锁定） |
+| `Cmd + C / V / X / A / Z / W / F / L / T / R / ...` | **远程 Win 自动转为 `Ctrl + 键`**（不弹开始菜单，`Cmd+W` 关远程标签页，`Cmd+L` 聚焦地址栏不锁屏） | **远程 Win 原始物理键 `Win + 键`** |
+| `Cmd + E / D` 等其他 `Cmd` 组合 | **远程 Win 延迟发送 `Win + 键`** | **远程 Win 原始物理键 `Win + 键`** |
+| `Ctrl + 键` / `Option + 键` | **远程 Win 原样直传 `Ctrl` / `Alt`** | 同左 |
+
+> [!TIP]
+> **在 Windows 10/11 被控端解锁 60 fps 与 GPU H.264/AVC444：** Windows 默认 RDP 服务端会锁 30 fps 并优先使用 CPU `Clear/RFX` 软编码。在 Windows 管理员 PowerShell 中执行以下命令并重启，即可开启物理 GPU 渲染、硬件 H.264/AVC444 编码与 60 fps：
+> ```powershell
+> $ts = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+> New-Item -Path $ts -Force | Out-Null
+> Set-ItemProperty -Path $ts -Name 'AVC444ModePreferred'        -Type DWord -Value 1
+> Set-ItemProperty -Path $ts -Name 'AVCHardwareEncodePreferred' -Type DWord -Value 1
+> Set-ItemProperty -Path $ts -Name 'bEnumerateHWBeforeSW'       -Type DWord -Value 1
+> $ws = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations'
+> Set-ItemProperty -Path $ws -Name 'DWMFRAMEINTERVAL'           -Type DWord -Value 15
+> ```
 
 ## 主要功能
 
 | 能力 | 实现 |
 | --- | --- |
-| **标准 RDP** | Windows `mstsc`、FreeRDP 3.33.1 Shadow、TLS + macOS PAM 账号登录 |
-| **Retina / HiDPI** | RDP 输出与 Mac UI 缩放独立；100%～200% 共 8 档；优先复用已有 HiDPI 分辨率 |
-| **客户端独立偏好** | 记住输出分辨率、标称缩放、实际 HiDPI 模式、带宽模式（高/低）及音频设置 |
-| **低延迟 H.264** | VideoToolbox AVC420 + SPS VUI 零重排改写、1 秒峰值限速、低带宽令牌桶控流及实时速率/帧率/ACK 延迟显示 |
-| **远程音频** | 通过 `rdpsnd` 在高带宽（内网）传输 48 kHz / 16-bit 立体声无损 PCM，低带宽在线无缝切换为 48 kbps Opus / 64 kbps 原生 AudioToolbox AAC-LC（兼容 `mstsc`），支持静音抑制与严格静音 |
-| **按需屏幕采集** | 最后一个客户端断开后停止 ScreenCaptureKit 视频与系统音频采集，重连时恢复 |
-| **键鼠控制** | 原生 Quartz 输入，内置 Karabiner basic manipulator 兼容层 |
-| **双向剪贴板** | Unicode 文本、PNG/DIB 图片与 Windows 换行符处理 |
-| **原生管理** | SwiftUI 菜单栏、权限检查、端口配置、服务启停及故障恢复 |
+| **原生 RDP 服务端** | Windows `mstsc`、FreeRDP 3.33.1 Shadow、TLS + macOS PAM 账号登录 |
+| **原生 RDP 客户端** | 独立 `MacRemoteClient.app` 进程，Metal + VideoToolbox `AVC444v2`/`AVC420`、RDPEUDP + TCP 回退、TLS TOFU 证书校验 |
+| **Retina / HiDPI** | 服务端分离 RDP 输出与 Mac UI 缩放（100%–200% 共 8 档）；客户端支持 `disp` 动态分辨率、4K 安全封顶与 `HiDPI`/`1x` 切换 |
+| **独立偏好与配置** | 服务端按设备记住显示/音频/带宽设置；客户端设备列表与凭据存于本地 JSON + macOS 钥匙串 |
+| **统一双档带宽** | 双端统一 **High Bandwidth** / **Low Bandwidth**，支持会话中实时切换 |
+| **远程音频** | 服务端支持 48 kHz / 16-bit 无损 PCM（高带宽）及在线切换 48 kbps Opus / 64 kbps AudioToolbox AAC-LC（低带宽）；客户端走低延迟 CoreAudio |
+| **按需屏幕采集** | 服务端在最后一个客户端断开后自动停止 ScreenCaptureKit 视频与系统音频采集 |
+| **键鼠与游戏输入** | 服务端支持原生 Quartz 输入与 Karabiner 规则兼容；客户端支持 Mac→Win 快捷键映射与游戏鼠标锁定（`⌃⌥G`） |
+| **双向剪贴板** | 服务端与客户端均支持 Unicode 文本与 PNG/DIB 图片双向同步 |
+| **网页 / `.rdp` 接管** | 菜单栏开关控制 `.rdp` 与 `rdp://` 默认打开程序，一键还原 Windows App，非白名单主机确认放行 |
 
 ### Retina 缩放，不再被传输分辨率绑住
 
-比如 RDP 输出选择 **1920 × 1080**，Mac 界面可以单独选择 **100%、105%、110%、120%、135%、150%、175%、200%**。能复用现有 HiDPI 模式就直接复用；仅支持的外接物理显示器可以按需创建缺少的分辨率，重启 macOS 后再应用。内置屏幕和已识别的虚拟显示器仅使用已有模式。如果旧版本影响了本机默认缩放，请参考[恢复步骤](docs/adr/0010-hidpi-output-scaling.md#recovering-a-previous-built-in-display-override)。
+在 **Share this Mac** 服务端，RDP 输出分辨率与 Mac 逻辑桌面缩放分开设置。例如 RDP 输出选择 `1920 × 1080`，Mac 界面可以单独选择 **100%、105%、110%、120%、135%、150%、175%、200%**。能复用现有 HiDPI 模式就直接复用；仅支持的外接物理显示器可按需创建缺少的分辨率并重启生效。内置屏幕和已识别的虚拟显示器仅使用已有模式。如果旧版本影响了本机默认缩放，请参考[恢复步骤](docs/adr/0010-hidpi-output-scaling.md#recovering-a-previous-built-in-display-override)。
 
 <p align="center">
   <a href="docs/assets/macremote-hidpi-scales.png"><img src="docs/assets/macremote-hidpi-scales.png" width="380" alt="MacRemote 八档 HiDPI 缩放下拉菜单实拍"></a>
 </p>
 <p align="center"><sub>八档非线性缩放，菜单中直接显示实际对应的 HiDPI 分辨率</sub></p>
 
-### 高带宽（内网）与低带宽（≤200 KB/s 外网）双档
+### 高带宽与低带宽双档模式
 
-MacRemote 统一使用硬件加速的 **VideoToolbox H.264/AVC420** 管线，通过改写 SPS VUI（`max_num_reorder_frames=0`、`max_dec_frame_buffering=1`）消除解码端多帧缓存，并提供两档按设备记忆、在线实时切换的带宽模式（切换不断连）：
+MacRemote 在服务端与客户端统一采用硬件加速的 **VideoToolbox H.264** 管线，并提供两档可在线切换的带宽模式：
 
-| 模式 | 视频流 | 远程音频（`rdpsnd` 在线切换） | 流量控制 |
+| 端与模式 | 视频流 | 远程音频 | 流控 / 分辨率策略 |
 | --- | --- | --- | --- |
-| **High · LAN**（新设备默认） | 最高 **60 fps** · **100 Mbps** 上限（不设 `DataRateLimits`） | **48 kHz / 16-bit 无损 PCM**（192 KB/s） | 最多 8 帧在途，不限速 |
-| **Low · ≤200 KB/s** | 最高 **15 fps** · **1.05 Mbps** 平均码率（1 秒峰值限速 1.2×） | **48 kbps Opus**（6 KB/s）/ **64 kbps AAC-LC**（8 KB/s） | **155 KB/s** 服务端令牌桶限流，最多 3 帧在途 |
+| **服务端 · High Bandwidth**（默认） | 最高 **60 fps** · **100 Mbps** 上限（不设 `DataRateLimits`） | **48 kHz / 16-bit 无损 PCM**（192 KB/s） | 最多 8 帧在途，不限速 |
+| **服务端 · Low Bandwidth** | 最高 **15 fps** · **1.05 Mbps** 平均码率（1 秒峰值限速 1.2×） | **48 kbps Opus**（6 KB/s）/ **64 kbps AAC-LC**（8 KB/s） | **155 KB/s** 服务端令牌桶限流，最多 3 帧在途 |
+| **客户端 · High Bandwidth**（默认） | `AVC444v2` + `AVC420` · VideoToolbox 硬件解码 | 低延迟 CoreAudio（`15 ms` 缓冲） | RDPEUDP + TCP 回退，HiDPI 最高 `3840 × 2160` |
+| **客户端 · Low Bandwidth** | `AVC420` · 低带宽视觉优化 | CoreAudio（`35 ms` 缓冲） | RDPEUDP + TCP 回退，分辨率封顶 `1920 × 1080` |
 
-协商 `<32` 位色的客户端会自动退回经典 `BitmapUpdate` 兼容路径。菜单栏每秒刷新真实服务端发送速率（KB/s）、发送 FPS 与 RDPGFX 帧确认 RTT。详见 [ADR-0012](docs/adr/0012-bandwidth-profiles-and-low-latency-h264.md) 与 [本机硬件 VideoToolbox 基准实测](docs/qa/2026-11-21-bandwidth-profiles-refactor.md)。
-
-早期真实 Windows `mstsc` 对照实验（**下行 2 Mbps、额外 80 ms RTT**）显示，降低 AVC420 编码目标（4.0 → 1.4 Mbps）可使五秒滚动下行流量中位数**减少 44%**、首次滚动反馈从 **3.30 秒降至 0.99 秒**（[完整测试记录](docs/qa/2026-11-17-mstsc-wan.md)）。
+协商 `<32` 位色的客户端会自动退回经典 `BitmapUpdate` 兼容路径。详见 [ADR-0012](docs/adr/0012-bandwidth-profiles-and-low-latency-h264.md) 与 [本机硬件 VideoToolbox 基准实测](docs/qa/2026-11-21-bandwidth-profiles-refactor.md)。
 
 ## 技术架构
 
-`Windows mstsc → TLS/RDP → FreeRDP Shadow → ScreenCaptureKit / VideoToolbox → 当前登录的 macOS 桌面`
+- **共享此 Mac（服务端）：** `Windows mstsc → TLS/RDP → FreeRDP 3.33.1 Shadow → ScreenCaptureKit / VideoToolbox → 当前登录的 macOS 桌面`
+- **连接其他电脑（客户端）：** `MacRemoteClient.app (Metal / CoreAudio) → 干净上游 FreeRDP 3.33.1 Client → RDPEUDP / TLS → Windows 或 MacRemote 主机`
 
-服务端使用 C/Objective-C，界面使用 AppKit/SwiftUI；没有自定义远控协议，不需要云账号或额外常驻中转服务。第三方依赖固定版本并打包进 App。
-
-**当前范围：**连接 Mac 已登录的桌面，使用 TLS + PAM 验证 Mac 账号。32 位色客户端统一走硬件 VideoToolbox H.264/AVC420，`<32` 位色客户端自动降级为 `BitmapUpdate`。200 KB/s 限速下的真实外网 `mstsc` 验收、音频协商和重连边界持续实测优化。
+服务端与客户端采用**双进程 + 双隔离 FreeRDP 构建树**打包（分别位于 `MacRemote.app/Contents/Frameworks/` 与 `Contents/Helpers/MacRemoteClient.app/Contents/Frameworks/`），客户端崩溃或退出绝不影响本机 RDP 共享服务。
 
 更多细节：[技术架构](docs/ARCHITECTURE.md) · [设计决策](docs/adr/) · [测试矩阵](docs/TESTING.md) · [发布清单](docs/RELEASE_CHECKLIST.md)。
 
-## Windows 原生登录与记住密码
-
-从菜单栏启动 MacRemote，用当前 Mac 账号登录。如果用过实验版的 Windows 登录设置，下次在原生凭据窗口中使用 Mac 账号密码。实验版单独设置的 RDP 密码无法通过 PAM。MacRemote 会保留原有登记文件和 Windows 凭据。如果 Windows 尝试使用旧密码，请在原生窗口更新此 MacRemote 目标对应的凭据。
-
-保存和复用凭据取决于 Windows 及其策略。要求 NLA 的客户端无法连接此版本。在受影响的受管客户端上，退出 `mstsc` 或重启服务后能否复用凭据，仍需实测。[Windows 验收步骤](docs/TESTING.md#saved-credentials-on-windows)
-
 ## 无屏幕远程（开发版）
 
-菜单栏启动 RDP 时，如果 macOS **完全没有在线显示器**，MacRemote 自动创建自有虚拟屏；已有实体屏或 BetterDisplay 虚拟屏时不创建、不释放第三方显示器。命令行需在 macremote serve 后明确加 --headless。默认 1920×1080，也可读取原有 RDP 输出分辨率。需已登录 macOS 桌面并授予屏幕录制权限。虚拟显示器实现、运行时 API 检查及有屏无副作用测试已通过；**真实完全无屏的 Windows mstsc 画面尚未验收**。
+菜单栏启动 RDP 服务端时，如果 macOS **完全没有在线显示器**，MacRemote 自动创建自有虚拟屏；已有实体屏或 BetterDisplay 虚拟屏时不创建、不释放第三方显示器。命令行需在 `macremote serve` 后加 `--headless`。
 
 ## 从源码构建
 
@@ -126,11 +159,11 @@ cd MacRemote
 ./tools/build-dev-app.sh
 ```
 
-构建完成后在 `.build/output/` 得到包含私有运行时依赖的 App。详见[构建指南](docs/m2/README.md)。从 `main` 分支可以获得完整 v0.8.0 源码。
+构建完成后在 `.build/output/` 得到包含私有运行时依赖的 App。详见[构建指南](docs/m2/README.md)。
 
 ## 项目与贡献
 
-MacRemote 仍处于 **Alpha 预览阶段**，以真实 Windows `mstsc` 兼容性和可复现实测为开发依据。欢迎提交问题及改进：[参与贡献](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [Issues](https://github.com/ahang39/MacRemote/issues)。
+MacRemote 处于活跃迭代的**预览阶段**，以真实 Windows RDP 兼容性和可复现实测为开发依据。欢迎提交问题及改进：[参与贡献](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [Issues](https://github.com/ahang39/MacRemote/issues)。
 
 **许可证：**MacRemote 使用 [PolyForm Noncommercial 1.0.0](LICENSE)，第三方组件保留各自[许可证与声明](THIRD_PARTY_NOTICES.md)。
 

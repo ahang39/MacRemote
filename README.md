@@ -3,10 +3,10 @@
 </p>
 
 <h1 align="center">MacRemote</h1>
-<p align="center"><strong>Windows Remote Desktop. Now for your Mac.</strong></p>
+<p align="center"><strong>Two-way native Windows Remote Desktop for macOS.</strong></p>
 <p align="center">
-  Open `mstsc` on Windows and connect to the Mac you already use.<br>
-  No extra Windows app. No cloud account. No relay server.
+  Share your logged-in Mac desktop with Windows <code>mstsc</code> — and connect from macOS to Windows or other Macs.<br>
+  Standard RDP. No cloud account. No relay server.
 </p>
 
 <p align="center">
@@ -18,25 +18,27 @@
 <p align="center">
   <a href="https://github.com/ahang39/MacRemote/releases/latest"><strong>Download for macOS</strong></a>
   &nbsp;·&nbsp; <a href="#get-started">Get started</a>
+  &nbsp;·&nbsp; <a href="#native-rdp-client-connect">RDP Client</a>
   &nbsp;·&nbsp; <a href="#features">Features</a>
   &nbsp;·&nbsp; <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
-  <a href="docs/assets/macremote-settings.png"><img src="docs/assets/macremote-settings.png" width="380" alt="Actual MacRemote menu bar app showing live session telemetry, High/Low bandwidth modes, remote audio, RDP output and HiDPI scaling"></a>
+  <a href="docs/assets/macremote-settings.png"><img src="docs/assets/macremote-settings.png" width="350" alt="MacRemote Share this Mac menu bar interface showing live telemetry, High/Low Bandwidth modes, remote audio, and HiDPI display scaling"></a>
+  &nbsp;&nbsp;
+  <a href="docs/assets/macremote-connect.png"><img src="docs/assets/macremote-connect.png" width="350" alt="MacRemote Connect tab showing saved computers, collapsible quick connect with Windows account presets, and Default RDP app toggle"></a>
 </p>
-<p align="center"><sub>Real macOS menu bar interface · Live LAN session · Personal account details blurred</sub></p>
+<p align="center"><sub>One compact menu bar app · <strong>Share this Mac</strong> (native RDP server) &amp; <strong>Connect</strong> (native RDP client)</sub></p>
 
 ## Why MacRemote?
 
-Windows already has an excellent RDP client. MacRemote gives your **existing, logged-in Mac desktop** a standard RDP endpoint—without another viewer, another identity system, or a subscription.
+MacRemote brings full **two-way standard RDP** to macOS in a single self-contained app—without extra Windows software, cloud relays, or subscriptions.
 
-- **Use Windows' built-in client.** Open `mstsc`, connect over your LAN or VPN, and sign in with your Mac account.
-- **Keep your Mac workflow.** Native keyboard and mouse input, bidirectional text/image clipboard, and built-in compatibility for supported Karabiner-Elements basic rules.
-- **Make Retina readable.** Choose the RDP output resolution separately from the macOS HiDPI desktop. Adjust UI scale without forcing the remote video to use that same resolution.
-- **Two clear bandwidth modes, live per device.** **High (LAN)** targets up to 60 fps / 100 Mbps VideoToolbox H.264 (no peak limiter) with lossless 48 kHz 16-bit stereo PCM audio; **Low (≤200 KB/s)** targets 200 KB/s total via 15 fps gating, VideoToolbox rate limits, a server token-bucket pacer, and compressed audio (48 kbps Opus for FreeRDP or 64 kbps native AudioToolbox AAC-LC for Windows `mstsc`), switching seamlessly without disconnecting.
-- **Less work while disconnected.** Screen and system-audio capture start when a client connects and stop after the last disconnects.
-- **A real Mac app.** Compact SwiftUI menu bar controls; self-contained binaries with pinned runtime dependencies—no Homebrew required to run the downloaded app.
+- **Share this Mac (`mstsc` ready).** Connect from Windows' built-in Remote Desktop (`mstsc`) to your existing logged-in Mac desktop with TLS + macOS PAM authentication, independent Retina HiDPI scaling, lossless/compressed audio, and Karabiner compatibility.
+- **Connect to Windows & Macs natively.** Launch smooth Metal + VideoToolbox H.264/AVC444v2 sessions in clean standalone windows (`MacRemoteClient.app`), process-isolated so closing or restarting a client session never interrupts your Mac's RDP server.
+- **Unified High / Low Bandwidth modes.** Switch live on both host and client between **High Bandwidth** (best quality & smoothness) and **Low Bandwidth** (data-saving smooth mode) without leaving your workflow.
+- **Opt-in `.rdp` & `rdp://` handler.** Toggle MacRemote as your default handler for `.rdp` files and `rdp://` links (or restore Windows App in one click), with confirmation prompts for untrusted hosts and no silent local drive redirection.
+- **Zero Homebrew required.** Self-contained arm64 & x86_64 macOS app bundles with isolated server and client FreeRDP 3.33.1 runtime trees.
 
 ## Get started
 
@@ -47,72 +49,103 @@ Windows already has an excellent RDP client. MacRemote gives your **existing, lo
 | Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.0/MacRemote-v0.8.0-macos-arm64.dmg)** |
 | Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.0/MacRemote-v0.8.0-macos-x86_64.dmg)** |
 
-1. Open the DMG and drag **MacRemote.app** into **Applications**. Grant **Screen & System Audio Recording** when prompted.
-2. Start the RDP server from the menu bar (default **TCP 3389**).
-3. On Windows, open the native credentials dialog with `mstsc /prompt /v:MAC_IP:3389`. Verify the server certificate and enter your Mac account credentials. If Windows offers to remember them, later connect with `mstsc /v:MAC_IP:3389` or your saved RDP profile.
+1. Open the DMG and drag **MacRemote.app** into **Applications**.
+2. **To share this Mac:** grant **Screen & System Audio Recording** when prompted, turn on the server toggle (default **TCP 3389**), and connect from Windows via `mstsc /prompt /v:MAC_IP:3389` using your Mac account credentials.
+3. **To connect to Windows or another Mac:** switch to the **Connect** tab in the menu bar, enter a host (or drop a `.rdp` file), pick **Microsoft / Local / Domain** account type, and click **Connect**.
 
-For diagnostics when mstsc does not prompt, use python3 tools/make-mstsc-profile.py --host MAC_IP --output MacRemote.rdp. This is not a guaranteed fix: cached credentials and policy can bypass prompting, and unsigned RDP files show an extra Windows security warning since April 2026. A zero-setup server-side solution is being evaluated (docs/qa/2026-11-19-mstsc-credential-prompt.md). If Windows still sends no credentials, add the Mac account in Windows Credential Manager under the exact `TERMSRV/hostname-or-IP` target, then reconnect. Do not store a password in a command or RDP file.
+For diagnostics when Windows `mstsc` does not prompt, use `python3 tools/make-mstsc-profile.py --host MAC_IP --output MacRemote.rdp`. If Windows still sends no credentials, add the Mac account in Windows Credential Manager under the exact `TERMSRV/hostname-or-IP` target, then reconnect. Do not store a password in a command or `.rdp` file.
 
-These preview packages use a **fixed self-signed release certificate (`Ahang Open Source Release Signing`)** and are **not notarized**. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway**. When upgrading from earlier `v0.2.x` ad-hoc builds, macOS may ask you to remove and re-grant **Screen & System Audio Recording** (and **Accessibility**) once because the signing identity changed; future updates signed with the same release certificate will keep a consistent identity. Connect over a trusted private network or VPN; don't expose TCP 3389 directly to the Internet.
+These packages use a **fixed self-signed release certificate (`Ahang Open Source Release Signing`)** and are **not notarized**. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway**. When upgrading from earlier `v0.2.x` ad-hoc builds, macOS may ask you to remove and re-grant **Screen & System Audio Recording** (and **Accessibility**) once because the signing identity changed; updates signed with the same release certificate keep a consistent identity. Connect over a trusted private network or VPN; do not expose TCP 3389 directly to the Internet.
 
 > [!NOTE]
 > The [v0.8.0 release](https://github.com/ahang39/MacRemote/releases/tag/v0.8.0) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
+
+## Native RDP Client (`Connect`)
+
+<p align="center">
+  <a href="docs/assets/macremote-session-hud.png"><img src="docs/assets/macremote-session-hud.png" width="760" alt="MacRemote native RDP client dark smoked floating session HUD and optional corner telemetry badge"></a>
+</p>
+<p align="center"><sub>Auto-hiding dark frosted session toolbar (top) &amp; optional corner performance badge (bottom-right)</sub></p>
+
+- **Hardware-accelerated Metal + VideoToolbox pipeline:** Negotiates RDPGFX `AVC444v2` / `AVC420` with RDPEUDP multitransport, CoreAudio `rdpsnd` playback, bidirectional text/image clipboard, and `disp` dynamic resolution.
+- **4K-safe HiDPI & ultrawide scaling:** Automatically remembers your window size, caps High Bandwidth sessions cleanly within `3840 × 2160` (preserving aspect ratio and proportionally scaling Windows DPI so ultrawide 2x displays stay inside H.264 hardware encoder limits), and lets you toggle `HiDPI` / `1x` live.
+- **Resilient reconnect:** Automatically reconnects on transient transport drops (with smart UDP→TCP fallback if a network/TUN drops UDP), keeps the last rendered frame visible while reconnecting, and provides a one-click **Reconnect** action if a remote host reboots.
+- **Auto-hiding HUD & live telemetry:** Hides cleanly 2.5 s after connecting to a subtle top-edge grabber notch; hover the top edge to reveal, press **`⌃⌥H`** to pin/unpin the toolbar, or press **`⌃⌥I`** to toggle the unobtrusive top-right performance badge (`FPS · Bandwidth · Latency · UDP/TCP`).
+- **Windows account presets & Keychain storage:** Pick **Microsoft** (auto-sets `MicrosoftAccount` domain), **Local / Mac**, or **Domain**; passwords and TOFU TLS certificate fingerprints are stored in macOS Keychain.
+- **Controlled web & `.rdp` handoff:** Optional **Default RDP app** switch takes over `.rdp` files and `rdp://` URIs (never registering `ms-rd://` or `ms-avd://`), and displays a security confirmation card for untrusted hosts while blocking silent drive redirection.
+
+### Keyboard & Shortcut Behavior (Mac vs Remote Windows)
+
+| Shortcut | Normal Mode *(default)* | Game Mode (`⌃⌥G`) |
+| --- | --- | --- |
+| `Cmd+Tab` / `Cmd+Space` / `Ctrl+←→` | **macOS** (switch apps, Spotlight, Spaces) | **Remote Windows** *(with Accessibility permission)* |
+| `Cmd+Q` / `⌃⌥W` | **MacRemote Client** (quit / close session window) | Unlock with `⌃⌥G` first |
+| `⌃⌥G` / `⌃⌥H` / `⌃⌥I` | **MacRemote HUD** (Game Lock / Pin Bar / Corner Stats) | Same (`⌃⌥G` always releases lock) |
+| `Cmd + C / V / X / A / Z / W / F / L / T / R / ...` | **Remote Windows as `Ctrl + key`** (no Start Menu popup, `Cmd+W` closes remote tab, `Cmd+L` focuses URL bar) | **Remote Windows raw physical `Win + key`** |
+| `Cmd + E / D` (other `Cmd` combos) | **Remote Windows as lazy `Win + key`** | **Remote Windows raw physical `Win + key`** |
+| `Ctrl + key` / `Option + key` | **Remote Windows as `Ctrl` / `Alt`** | Same |
+
+> [!TIP]
+> **Unlocking 60 fps & GPU H.264/AVC444 on Windows 10/11 hosts:** By default, stock Windows RDP limits DWM to 30 fps and prefers software `Clear/RFX` tiles. Running the following in an elevated PowerShell on the Windows host (then rebooting) enables physical GPU rendering, hardware H.264/AVC444 encoding, and 60 fps:
+> ```powershell
+> $ts = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+> New-Item -Path $ts -Force | Out-Null
+> Set-ItemProperty -Path $ts -Name 'AVC444ModePreferred'        -Type DWord -Value 1
+> Set-ItemProperty -Path $ts -Name 'AVCHardwareEncodePreferred' -Type DWord -Value 1
+> Set-ItemProperty -Path $ts -Name 'bEnumerateHWBeforeSW'       -Type DWord -Value 1
+> $ws = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations'
+> Set-ItemProperty -Path $ws -Name 'DWMFRAMEINTERVAL'           -Type DWord -Value 15
+> ```
 
 ## Features
 
 | | What you get |
 | --- | --- |
-| **Standard RDP** | Native Windows `mstsc` support, FreeRDP 3.33.1 Shadow, TLS + macOS PAM login |
-| **HiDPI display** | Separate RDP output and Mac UI scaling; 8 scale levels from 100% to 200%; reuse compatible existing HiDPI modes |
-| **Per-device settings** | Remember a client's output resolution, nominal scale, selected HiDPI mode, bandwidth mode (`High`/`Low`) and audio preferences |
-| **Low-latency H.264** | VideoToolbox AVC420 with rewritten zero-reorder SPS VUI, 1 s rate limits, server byte pacer in Low mode and live telemetry (KB/s, FPS, ACK RTT) |
-| **Remote sound** | Lossless 48 kHz 16-bit stereo PCM in High (LAN) mode and live-switched compressed audio in Low mode (48 kbps Opus / 64 kbps native AudioToolbox AAC-LC for `mstsc`), with silence suppression, remote gain and strict mute |
-| **On-demand capture** | Suspend ScreenCaptureKit video/audio capture after the last client disconnects; restart for a new client |
-| **Keyboard & mouse** | Native Quartz input and an in-process Karabiner basic-rule compatibility layer |
-| **Clipboard** | Two-way Unicode text and image transfer with PNG/DIB handling and line-ending normalization |
-| **Native management** | SwiftUI status menu, permissions, configurable port, start/stop and recovery controls |
+| **Native RDP Server** | Standard Windows `mstsc` support, FreeRDP 3.33.1 Shadow, TLS + macOS PAM login |
+| **Native RDP Client** | Standalone `MacRemoteClient.app` helper, Metal + VideoToolbox `AVC444v2`/`AVC420`, RDPEUDP + TCP fallback, TLS TOFU certificate trust |
+| **HiDPI display** | Server separates RDP output and Mac UI scaling (8 scale levels, 100%–200%); Client supports dynamic `disp` resize with 4K-safe HiDPI & live `1x` toggle |
+| **Per-device settings** | Remember server per-client display/audio/bandwidth preferences and client saved profiles in Keychain |
+| **Unified bandwidth modes** | Live-switchable **High Bandwidth** and **Low Bandwidth** on both host and client |
+| **Remote sound** | Host: lossless 48 kHz 16-bit PCM (High) or live-switched 48 kbps Opus / 64 kbps AudioToolbox AAC-LC (Low). Client: low-latency CoreAudio `rdpsnd` |
+| **On-demand capture** | Server suspends ScreenCaptureKit video/audio capture when the last client disconnects |
+| **Keyboard & mouse** | Server: Quartz input + Karabiner basic-rule layer. Client: Mac→Windows shortcut mapping + Game Pointer Lock (`⌃⌥G`) |
+| **Clipboard** | Two-way Unicode text and PNG/DIB image transfer on both server and client |
+| **Web / `.rdp` handoff** | Opt-in default handler for `.rdp` & `rdp://`, one-click restore to Windows App, untrusted-host confirmation |
 
 ### Retina, without a one-size-fits-all desktop
 
-MacRemote separates **transport pixels** from **macOS logical desktop pixels**. Pick an RDP output such as 1920 × 1080, then choose **100%, 105%, 110%, 120%, 135%, 150%, 175% or 200%** Mac UI scaling. It reuses matching existing HiDPI modes; a missing mode can be created on demand for supported external physical displays and loaded after a macOS restart. Built-in panels and recognized virtual displays only use existing modes. See [recovery instructions](docs/adr/0010-hidpi-output-scaling.md#recovering-a-previous-built-in-display-override) if an older version affected native scaling.
+On the **Share this Mac** side, MacRemote separates **transport pixels** from **macOS logical desktop pixels**. Pick an RDP output such as `1920 × 1080`, then choose **100%, 105%, 110%, 120%, 135%, 150%, 175% or 200%** Mac UI scaling. Matching existing HiDPI modes are reused; missing modes can be created on demand for supported external physical displays and loaded after a macOS restart. Built-in panels and recognized virtual displays only use existing modes. See [recovery instructions](docs/adr/0010-hidpi-output-scaling.md#recovering-a-previous-built-in-display-override) if an older version affected native scaling.
 
 <p align="center">
-  <a href="docs/assets/macremote-hidpi-scales.png"><img src="docs/assets/macremote-hidpi-scales.png" width="380" alt="MacRemote's actual 8-level HiDPI scaling menu"></a>
+  <a href="docs/assets/macremote-hidpi-scales.png"><img src="docs/assets/macremote-hidpi-scales.png" width="380" alt="MacRemote's 8-level HiDPI scaling menu"></a>
 </p>
 <p align="center"><sub>Eight non-linear scaling levels, showing the actual resolved HiDPI sizes</sub></p>
 
-### High (LAN) & Low (≤200 KB/s WAN) bandwidth modes
+### High Bandwidth & Low Bandwidth modes
 
-MacRemote uses a single hardware-accelerated **VideoToolbox H.264/AVC420** pipeline with low-latency SPS VUI signaling (`max_num_reorder_frames=0`, `max_dec_frame_buffering=1`) and two live per-device bandwidth modes—switchable mid-session without disconnecting:
+MacRemote uses hardware-accelerated **VideoToolbox H.264** on both ends with unified, live-switchable **High Bandwidth** and **Low Bandwidth** modes:
 
-| Mode | Video | Audio (`rdpsnd` live switch) | Flow control |
+| Side & Mode | Video | Audio | Flow / Resolution Control |
 | --- | --- | --- | --- |
-| **High · LAN** *(default)* | Up to **60 fps** · **100 Mbps** ceiling (no `DataRateLimits`) | **Lossless 48 kHz 16-bit PCM** (192 KB/s) | 8 frames in flight, uncapped pacer |
-| **Low · ≤200 KB/s** | Up to **15 fps** · **1.05 Mbps** avg (`DataRateLimits` 1.2×/1 s) | **48 kbps Opus** (6 KB/s) / **64 kbps AAC-LC** (8 KB/s) | **155 KB/s** token-bucket video pacer, 3 frames in flight |
+| **Server · High Bandwidth** *(default)* | Up to **60 fps** · **100 Mbps** ceiling (no `DataRateLimits`) | **Lossless 48 kHz 16-bit PCM** (192 KB/s) | 8 frames in flight, uncapped pacer |
+| **Server · Low Bandwidth** | Up to **15 fps** · **1.05 Mbps** avg (`DataRateLimits` 1.2×/1 s) | **48 kbps Opus** (6 KB/s) / **64 kbps AAC-LC** (8 KB/s) | **155 KB/s** token-bucket video pacer, 3 frames in flight |
+| **Client · High Bandwidth** *(default)* | `AVC444v2` + `AVC420` · VideoToolbox hardware decode | Low-latency CoreAudio (`15 ms` buffer) | RDPEUDP + TCP fallback, HiDPI up to `3840 × 2160` |
+| **Client · Low Bandwidth** | `AVC420` · broadband-low visual tuning | CoreAudio (`35 ms` buffer) | RDPEUDP + TCP fallback, `1920 × 1080` cap |
 
-Clients negotiating `<32-bit` color automatically fall back to legacy RDP `BitmapUpdate`. The menu bar displays real 1 Hz server telemetry (outbound KB/s, sent FPS, and RDPGFX frame-ACK RTT). See [ADR-0012](docs/adr/0012-bandwidth-profiles-and-low-latency-h264.md) and the [local hardware VideoToolbox benchmark](docs/qa/2026-11-21-bandwidth-profiles-refactor.md).
-
-In an earlier controlled Windows `mstsc` test at **2 Mbps downlink + 80 ms added RTT**, lowering the AVC420 target from **4.0 to 1.4 Mbps** reduced median scrolling downlink volume by **44%** and first visible scrolling feedback from **3.30 s to 0.99 s** ([test setup and results](docs/qa/2026-11-17-mstsc-wan.md)).
+Clients negotiating `<32-bit` color automatically fall back to legacy RDP `BitmapUpdate`. See [ADR-0012](docs/adr/0012-bandwidth-profiles-and-low-latency-h264.md) and the [local hardware VideoToolbox benchmark](docs/qa/2026-11-21-bandwidth-profiles-refactor.md).
 
 ## Under the hood
 
-`Windows mstsc → RDP over TLS → FreeRDP Shadow → ScreenCaptureKit / VideoToolbox → your logged-in Mac desktop`
+- **Share this Mac (Server):** `Windows mstsc → RDP over TLS → FreeRDP 3.33.1 Shadow → ScreenCaptureKit / VideoToolbox → your logged-in Mac desktop`
+- **Connect (Client):** `MacRemoteClient.app (Metal / CoreAudio) → isolated upstream FreeRDP 3.33.1 Client → RDPEUDP / TLS → Windows or MacRemote host`
 
-MacRemote combines C/Objective-C server components with an AppKit/SwiftUI menu bar app. It uses existing macOS capture and input APIs, bundles its dependencies, and doesn't require a proprietary protocol or a cloud service.
-
-**Current scope:** the already logged-in macOS desktop, verified with macOS TLS + PAM. Standard 32-bit clients stream hardware VideoToolbox H.264/AVC420 while `<32-bit` clients automatically use legacy `BitmapUpdate`. Windows `mstsc` WAN acceptance under 200 KB/s shaping, audio negotiation, and reconnect edge cases continue to be tested.
+Server and client binaries run in **separate processes** and link against **separate, isolated FreeRDP 3.33.1 build trees** inside `MacRemote.app/Contents/Frameworks/` and `MacRemote.app/Contents/Helpers/MacRemoteClient.app/Contents/Frameworks/`, ensuring zero regression on `macremote-server` and complete fault isolation.
 
 Read the [architecture](docs/ARCHITECTURE.md), [technical decisions](docs/adr/), [test matrix](docs/TESTING.md), and [release checklist](docs/RELEASE_CHECKLIST.md).
 
-## Native Windows sign-in and remembered credentials
-
-Start MacRemote from the menu bar and sign in with the current Mac user's credentials. If you previously used the experimental Windows sign-in setup, use the Mac account password at the next native prompt. A distinct RDP password from the experiment will fail PAM authentication. MacRemote leaves existing enrollment files and Windows credentials in place. If Windows tries the old password, use the native prompt to update the credential for this MacRemote target.
-
-Windows and its policies control whether saved credentials are offered and reused. A client configured to require NLA cannot connect with this build. Saved-credential reuse after restarting `mstsc` and the server still requires validation on the affected managed client. See the [Windows acceptance checks](docs/TESTING.md#saved-credentials-on-windows).
-
 ## Headless desktop (development build)
 
-The menu-bar app uses an automatic virtual-screen fallback **only when macOS has no online display**. Existing physical monitors and BetterDisplay-created virtual monitors are reused and never recreated or disconnected. For command-line use, add --headless to macremote serve; the default fallback size is 1920x1080, or your saved RDP output size. Requires an already logged-in macOS GUI session and Screen Recording permission. The new virtual-display backend is compiled and has passed no-op/runtime-selector tests; **real zero-monitor Windows mstsc capture is not yet validated**.
+The menu-bar server uses an automatic virtual-screen fallback **only when macOS has no online display**. Existing physical monitors and BetterDisplay-created virtual monitors are reused and never recreated or disconnected. For command-line use, add `--headless` to `macremote serve`; the default fallback size is `1920x1080`, or your saved RDP output size.
 
 ## Build from source
 
@@ -126,11 +159,11 @@ cd MacRemote
 ./tools/build-dev-app.sh
 ```
 
-The standalone app is generated under `.build/output/`. The build pins FreeRDP and builds private dependencies. See the [build guide](docs/m2/README.md). Build from `main` for the latest preview source.
+The standalone app is generated under `.build/output/`. The build pins FreeRDP and builds private dependencies. See the [build guide](docs/m2/README.md).
 
 ## Project
 
-This is an **alpha preview**, developed with real Windows RDP compatibility and reproducible testing as priorities. Contributions and clear bug reports are welcome: [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Issues](https://github.com/ahang39/MacRemote/issues).
+This is an actively developed **preview**, built with real Windows RDP compatibility and reproducible testing as priorities. Contributions and clear bug reports are welcome: [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Issues](https://github.com/ahang39/MacRemote/issues).
 
 **License:** [PolyForm Noncommercial 1.0.0](LICENSE) for MacRemote; bundled dependencies retain their [respective licenses](THIRD_PARTY_NOTICES.md).
 
