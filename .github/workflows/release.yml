@@ -171,10 +171,20 @@ jobs:
           security find-identity -v -p codesigning "$keychain" | grep -F "$fingerprint"
           apps=("$RUNNER_TEMP"/app/MacRemote-*.app)
           app="${apps[0]}"
-          # Re-sign inside-out, preserving the native server's entitlements.
+          # Re-sign strictly inside-out: nested MacRemoteClient.app first, then outer MacRemote.app.
           sign() { codesign --force --options runtime --timestamp=none --keychain "$keychain" --sign "$fingerprint" "$@"; }
+          client_app="$app/Contents/Helpers/MacRemoteClient.app"
+          if [[ -d "$client_app" ]]; then
+            for dylib in "$client_app"/Contents/Frameworks/*.dylib "$client_app"/Contents/Frameworks/ossl-modules/*.dylib; do
+              [[ -f "$dylib" ]] && sign "$dylib"
+            done
+            sign --entitlements apps/macos/server-dev.entitlements "$client_app/Contents/MacOS/MacRemoteClient"
+            sign --entitlements apps/macos/server-dev.entitlements "$client_app"
+            codesign --verify --deep --strict "$client_app"
+            codesign -dv --verbose=4 "$client_app" 2>&1 | grep -Fx "Authority=$signer"
+          fi
           for dylib in "$app"/Contents/Frameworks/*.dylib "$app"/Contents/Frameworks/ossl-modules/*.dylib; do
-            sign "$dylib"
+            [[ -f "$dylib" ]] && sign "$dylib"
           done
           sign --entitlements apps/macos/server-dev.entitlements "$app/Contents/MacOS/macremote-server"
           for binary in macremote-display-overrides macremote-display-activate MacRemote; do

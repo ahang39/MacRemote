@@ -35,6 +35,8 @@ jobs:
             apps/macos/MacRemoteApp.swift \
             apps/macos/MacRemoteDelegate.swift \
             apps/macos/MacRemoteMenu.swift \
+            apps/macos/ClientProfileStore.swift \
+            apps/macos/DefaultHandlerService.swift \
             apps/macos/ServerController.swift \
             apps/macos/BandwidthModeSettings.swift \
             apps/macos/ListenPortSettings.swift \
@@ -50,6 +52,37 @@ jobs:
             apps/macos/DisplayModels.swift \
             apps/macos/DisplayModeService.swift \
             apps/macos/DisplayOverrideTool.swift
+          xcrun swiftc -parse-as-library -typecheck -swift-version 5 \
+            -import-objc-header apps/macos/ClientApp/ClientBridge.h \
+            -I src/client \
+            apps/macos/BandwidthModeSettings.swift \
+            apps/macos/ClientProfileStore.swift \
+            apps/macos/DefaultHandlerService.swift \
+            apps/macos/ClientApp/RDPLaunchRouter.swift \
+            apps/macos/ClientApp/GameInputController.swift \
+            apps/macos/ClientApp/MetalSessionView.swift \
+            apps/macos/ClientApp/SessionWindowController.swift \
+            apps/macos/ClientApp/ClientAppMain.swift
+
+      - name: Client profile, launch router, and game input regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun swiftc -O -parse-as-library -swift-version 5 \
+            apps/macos/BandwidthModeSettings.swift \
+            apps/macos/ClientProfileStore.swift \
+            tests/test_client_profile_store.swift \
+            -o "$RUNNER_TEMP/test-client-profile-store"
+          "$RUNNER_TEMP/test-client-profile-store"
+          xcrun swiftc -O -parse-as-library -swift-version 5 \
+            apps/macos/BandwidthModeSettings.swift \
+            apps/macos/ClientProfileStore.swift \
+            apps/macos/DefaultHandlerService.swift \
+            apps/macos/ClientApp/RDPLaunchRouter.swift \
+            apps/macos/ClientApp/GameInputController.swift \
+            tests/test_client_launch_and_game.swift \
+            -o "$RUNNER_TEMP/test-client-launch-and-game"
+          "$RUNNER_TEMP/test-client-launch-and-game" apps/macos/ClientApp/Info.plist
 
       - name: Port and bandwidth preference regression
         shell: bash

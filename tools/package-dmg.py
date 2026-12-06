@@ -43,6 +43,9 @@ def main() -> None:
     minimum = info["LSMinimumSystemVersion"]
     libroot = app / "Contents/Frameworks"
     libs = sorted(libroot.rglob("*.dylib"))
+    client_app = app / "Contents/Helpers/MacRemoteClient.app"
+    if client_app.is_dir():
+        libs.extend(sorted((client_app / "Contents/Frameworks").rglob("*.dylib")))
     for lib in libs:
         if any(lib.name.lower().startswith(name) for name in FORBIDDEN):
             raise SystemExit("Forbidden FFmpeg/GPL dependency in release bundle: " + lib.name)
@@ -53,15 +56,25 @@ def main() -> None:
             raise SystemExit("Required license/notice missing: " + name)
 
     executables = [path for path in (app / "Contents/MacOS").iterdir() if path.is_file()]
+    if client_app.is_dir():
+        executables.extend(path for path in (client_app / "Contents/MacOS").iterdir() if path.is_file())
     for executable in [*executables, *libs]:
         arches = run("lipo", "-archs", str(executable)).split()
         if args.arch not in arches:
             raise SystemExit(f"Architecture {args.arch} missing in {executable.name}: {arches}")
     run("codesign", "--verify", "--deep", "--strict", str(app))
+    if client_app.is_dir():
+        run("codesign", "--verify", "--deep", "--strict", str(client_app))
     signature = run("codesign", "-dv", "--verbose=4", str(app))
     if args.release_identity:
         if "Signature=adhoc" in signature or f"Authority={args.release_identity}" not in signature:
             raise SystemExit(f"Expected fixed release signer {args.release_identity}; refusing package")
+        if client_app.is_dir():
+            client_sig = run("codesign", "-dv", "--verbose=4", str(client_app))
+            if "Signature=adhoc" in client_sig or f"Authority={args.release_identity}" not in client_sig:
+                raise SystemExit(
+                    f"Expected fixed release signer {args.release_identity} on MacRemoteClient.app; refusing package"
+                )
     elif "Signature=adhoc" not in signature:
         raise SystemExit("Not ad-hoc signed. Use --release-identity for the public release signer")
 

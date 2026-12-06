@@ -194,6 +194,7 @@ cmake --build "$freerdp_client_build" --parallel "${MACREMOTE_BUILD_JOBS:-4}" \
 
 cmake -S "$repo/src/client" -B "$client_core_build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+  -DCMAKE_OSX_ARCHITECTURES="$target_arch" \
   -DFREERDP_CLIENT_SOURCE_ROOT="$freerdp_client_source" \
   -DFREERDP_CLIENT_BUILD_ROOT="$freerdp_client_build"
 cmake --build "$client_core_build" --parallel "${MACREMOTE_BUILD_JOBS:-4}"

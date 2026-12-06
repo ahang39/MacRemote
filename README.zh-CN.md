@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.3.3-D48752" alt="v0.3.3"></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.8.0-D48752" alt="v0.8.0"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-444444?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-%26%20Intel-444444" alt="Apple Silicon and Intel">
   <a href="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml"><img src="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml/badge.svg" alt="源码检查"></a>
@@ -40,12 +40,12 @@ Windows 本来就自带好用的远程桌面。MacRemote 做的事情很直接�
 
 ## 下载安装
 
-**最新版本：[v0.3.3](https://github.com/ahang39/MacRemote/releases/tag/v0.3.3)** · 要求 macOS 14 或更新版本。
+**最新版本：[v0.8.0](https://github.com/ahang39/MacRemote/releases/tag/v0.8.0)** · 要求 macOS 14 或更新版本。
 
 | Mac 机型 | 下载 |
 | --- | --- |
-| Apple Silicon（M1/M2/M3/M4 等） | **[Apple Silicon 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.3.3/MacRemote-v0.3.3-macos-arm64.dmg)** |
-| Intel（x86_64） | **[Intel 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.3.3/MacRemote-v0.3.3-macos-x86_64.dmg)** |
+| Apple Silicon（M1/M2/M3/M4 等） | **[Apple Silicon 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.8.0/MacRemote-v0.8.0-macos-arm64.dmg)** |
+| Intel（x86_64） | **[Intel 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.8.0/MacRemote-v0.8.0-macos-x86_64.dmg)** |
 
 1. 打开 DMG，将 **MacRemote.app** 拖进「应用程序」，按提示授予「屏幕与系统音频录制」权限。
 2. 从菜单栏启动 RDP 服务，默认监听 **TCP 3389**。
@@ -56,7 +56,7 @@ Windows 本来就自带好用的远程桌面。MacRemote 做的事情很直接�
 当前 DMG 使用**固定自签名发布证书（`Ahang Open Source Release Signing`），尚未经过 Apple 公证**。首次启动被阻止时，在「系统设置 → 隐私与安全性 → 仍要打开」中允许。从旧版 `v0.2.x`（Ad-hoc 签名）升级时，由于代码签名身份变化，macOS 可能需要你在隐私设置中先移除再重新勾选一次「屏幕与系统音频录制」（以及「辅助功能」）；后续同证书更新可保持身份稳定，通常不再需要重复授权。建议通过可信局域网或 VPN 使用，不要把 RDP 端口直接暴露到公网。
 
 > [!NOTE]
-> [v0.3.3 Release](https://github.com/ahang39/MacRemote/releases/tag/v0.3.3) 的源码压缩包与安装包对应同一源码版本。旧 v0.2.0 标签保留历史状态，不再修改。
+> [v0.8.0 Release](https://github.com/ahang39/MacRemote/releases/tag/v0.8.0) 的源码压缩包与安装包对应同一源码版本。旧 v0.2.0 标签保留历史状态，不再修改。
 
 ## 主要功能
 
@@ -116,7 +116,7 @@ MacRemote 统一使用硬件加速的 **VideoToolbox H.264/AVC420** 管线，通
 
 ## 从源码构建
 
-**v0.3.3 更新：** 禁止对 Mac 内置屏幕、已识别虚拟显示器及未知/通用显示器 ID 写入自定义 HiDPI Override，避免影响本机默认缩放；修复 Windows 缺凭据或认证失败时误报“无远程登录权限”的问题（按 `INFO_LOGONERRORS` 发送标准登录失败通知，并区分认证失败与授权拒绝）；新增双架构签名自动发布工作流。
+**v0.8.0 更新：** 新增双向一体化原生 macOS RDP 客户端（独立嵌套 `MacRemoteClient.app`，与服务端进程与 FreeRDP 构建树完全隔离），支持 VideoToolbox H.264/AVC444v2 硬解、RDPEUDP 与断线自动重连/TCP 回退、4K 安全上限 HiDPI 动态分辨率、CoreAudio 音频与双向剪贴板、Mac→Windows 快捷键智能映射、游戏键鼠锁定（`⌃⌥G`）、深色磨砂自动隐藏 HUD 与可切换性能角标（`⌃⌥I` / `⌃⌥H`）、双端统一 **High Bandwidth / Low Bandwidth** 档位，以及可控 `.rdp` / `rdp://` 默认打开方式切换。
 
 需要 macOS 14+、Xcode Command Line Tools、CMake、Ninja、pkg-config、Perl 和 Python 3：
 
@@ -126,7 +126,7 @@ cd MacRemote
 ./tools/build-dev-app.sh
 ```
 
-构建完成后在 `.build/output/` 得到包含私有运行时依赖的 App。详见[构建指南](docs/m2/README.md)。从 `main` 分支可以获得完整 v0.3.3 源码。
+构建完成后在 `.build/output/` 得到包含私有运行时依赖的 App。详见[构建指南](docs/m2/README.md)。从 `main` 分支可以获得完整 v0.8.0 源码。
 
 ## 项目与贡献
 
