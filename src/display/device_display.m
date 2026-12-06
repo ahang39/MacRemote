@@ -95,7 +95,7 @@ static BOOL readOutputSize(NSDictionary *profile, uint32_t *width, uint32_t *hei
     if (![w isKindOfClass:NSNumber.class] || ![h isKindOfClass:NSNumber.class])
         return NO;
     const long long x = w.longLongValue, y = h.longLongValue;
-    if (x < 800 || x > 8192 || y < 450 || y > 4320 || x * 9 != y * 16)
+    if (x < 640 || x > 8192 || y < 450 || y > 4320 || x % 2 != 0 || y % 2 != 0)
         return NO;
     *width = (uint32_t)x;
     *height = (uint32_t)y;
@@ -122,8 +122,8 @@ static CGDisplayModeRef findOutputHiDPI(NSString *directory, CGDirectDisplayID d
         encoding:NSUTF8StringEncoding error:nil];
     unsigned width, height;
     if (!output || sscanf(output.UTF8String, "%u %u", &width, &height) != 2 ||
-        width < 800 || width > 4096 || height < 450 || height > 2160 ||
-        width * 9 != height * 16)
+        width < 640 || width > 4096 || height < 450 || height > 2160 ||
+        width % 2 != 0 || height % 2 != 0)
         return NULL;
     return findSavedMode(display, @{
         @"logicalWidth": @(width), @"logicalHeight": @(height),

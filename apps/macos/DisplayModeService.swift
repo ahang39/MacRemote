@@ -68,6 +68,15 @@ struct DisplayModeService {
             .min { abs($0.refreshRate - refresh) < abs($1.refreshRate - refresh) }
     }
 
+    func supportedMode(_ target: DisplaySize, allowNative1x: Bool) -> CGDisplayMode? {
+        if let hidpi = supportedHiDPI(target) { return hidpi }
+        guard allowNative1x else { return nil }
+        let refresh = CGDisplayCopyDisplayMode(CGMainDisplayID())?.refreshRate ?? 60
+        return availableModes()
+            .filter { $0.native1xSize == target }
+            .min { abs($0.refreshRate - refresh) < abs($1.refreshRate - refresh) }
+    }
+
     private func overridePath() -> String? {
         let display = CGMainDisplayID()
         let vendor = CGDisplayVendorNumber(display)
@@ -111,5 +120,8 @@ extension CGDisplayMode {
     var logicalSize: DisplaySize { DisplaySize(width, height) }
     var hiDPISize: DisplaySize? {
         pixelWidth == width * 2 && pixelHeight == height * 2 ? logicalSize : nil
+    }
+    var native1xSize: DisplaySize? {
+        pixelWidth == width && pixelHeight == height ? logicalSize : nil
     }
 }

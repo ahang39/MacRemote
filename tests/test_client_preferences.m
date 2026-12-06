@@ -294,8 +294,8 @@ int main(void)
         expectLiveVolume(25);
         expectLiveAudioMode(48000, false);
         assert(mr_client_preferences_stream_profile(&first, &profile));
-        assert(profile.bitrate == 1050000 && profile.maxFps == 15 && profile.pacerBytesPerSec == 155000);
-        assert(mr_client_preferences_capture_max_fps() == 15);
+        assert(profile.bitrate == 3500000 && profile.maxFps == 30 && profile.pacerBytesPerSec == 165000);
+        assert(mr_client_preferences_capture_max_fps() == 30);
         assert([sessionResult()[@"mode"] isEqual:@"low"]);
 
         expectedFormatIndex = 0; /* Low mode switches live to Opus at index 0. */

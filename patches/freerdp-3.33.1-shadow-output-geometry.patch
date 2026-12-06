@@ -54,7 +54,7 @@ index d46edaa..24f625f 100644
  		streamConfig.pixelFormat = kCVPixelFormatType_32BGRA;
  		streamConfig.colorSpaceName = kCGColorSpaceSRGB;
  		streamConfig.minimumFrameInterval = CMTimeMake(1, (int32_t)MAX(config->fps, 1));
-@@ -327,6 +351,13 @@ BOOL mac_capture_check_access(void)
+@@ -327,6 +351,15 @@ BOOL mac_capture_check_access(void)
  
  		capture->output = [[MacCaptureOutput alloc] init];
  		capture->output->config = capture->config;
@@ -62,9 +62,11 @@ index d46edaa..24f625f 100644
 +		    logicalBounds.size.width, logicalBounds.size.height,
 +		    config->width, config->height, viewport);
 +		capture->output->initialFullFrames = 3;
-+		if (capture->output->fullFrameDamage)
-+			WLog_INFO(TAG, "scaled capture: full local refresh for %ux%u output",
-+			          config->width, config->height);
++		WLog_INFO(TAG, "capture geometry: logical=%.0fx%.0f output=%ux%u viewport=%.0f,%.0f %.0fx%.0f scaled=%d",
++		          logicalBounds.size.width, logicalBounds.size.height,
++		          config->width, config->height,
++		          viewport.left, viewport.top, viewport.width, viewport.height,
++		          capture->output->fullFrameDamage ? 1 : 0);
  		capture->stream = [[SCStream alloc] initWithFilter:filter
  		                                     configuration:streamConfig
  		                                          delegate:capture->output];
@@ -106,8 +108,8 @@ index 1f9e24b..10877a2 100644
 +    unsigned w = 0, h = 0;
 +    const int n = fscanf(config, "%u %u", &w, &h);
 +    fclose(config);
-+    if (n != 2 || w < 800 || w > 8192 || h < 450 || h > 4320 ||
-+        w % 2 != 0 || h % 2 != 0 || (uint64_t)w * 9 != (uint64_t)h * 16)
++    if (n != 2 || w < 640 || w > 8192 || h < 450 || h > 4320 ||
++        w % 2 != 0 || h % 2 != 0)
 +        return FALSE;
 +    *width = w;
 +    *height = h;

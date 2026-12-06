@@ -47,7 +47,9 @@ int main(void)
         assert(readOutputSize(newClient, &width, &height));
         assert(width == 2304 && height == 1296);
         assert(!readOutputSize(@{@"rdpWidth": @0, @"rdpHeight": @0}, &width, &height));
-        assert(!readOutputSize(@{@"rdpWidth": @2304, @"rdpHeight": @1080}, &width, &height));
+        assert(!readOutputSize(@{@"rdpWidth": @2305, @"rdpHeight": @1080}, &width, &height));
+        assert(readOutputSize(@{@"rdpWidth": @3440, @"rdpHeight": @1440}, &width, &height));
+        assert(width == 3440 && height == 1440);
 
         assert(writeOutputSize(directory, 2304, 1296));
         NSString *output = [NSString stringWithContentsOfFile:outputPath(directory)

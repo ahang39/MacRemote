@@ -91,17 +91,26 @@ def minimum_macos(binary):
     return max(tuple(map(int, version.split("."))) for version in versions)
 
 
-def bundle(app, build, dependency_prefix):
+def bundle(app, build, dependency_prefix, role="server"):
     executable_dir = app / "Contents/MacOS"
     framework_dir = app / "Contents/Frameworks"
-    if not (executable_dir / "macremote-server").is_file():
-        raise RuntimeError("Missing native RDP server binary")
+    if role == "server":
+        if not (executable_dir / "macremote-server").is_file():
+            raise RuntimeError("Missing native RDP server binary")
+        search_paths = [
+            build / path for path in
+            ("server/shadow", "server/common", "winpr/tools", "winpr/libwinpr", "libfreerdp")
+        ]
+    elif role == "client":
+        if not (executable_dir / "MacRemoteClient").is_file():
+            raise RuntimeError("Missing native RDP client binary")
+        search_paths = [
+            build / path for path in
+            ("client/common", "libfreerdp", "winpr/libwinpr")
+        ]
+    else:
+        raise RuntimeError(f"Unsupported bundle role: {role}")
     framework_dir.mkdir()
-
-    search_paths = [
-        build / path for path in
-        ("server/shadow", "server/common", "winpr/tools", "winpr/libwinpr", "libfreerdp")
-    ]
     search_paths.append(dependency_prefix / "lib")
 
     executables = sorted(path for path in executable_dir.iterdir() if path.is_file())
@@ -173,9 +182,15 @@ def main():
     parser.add_argument("app", type=Path)
     parser.add_argument("--freerdp-build", type=Path, required=True)
     parser.add_argument("--dependency-prefix", type=Path, required=True)
+    parser.add_argument("--role", choices=("server", "client"), default="server")
     args = parser.parse_args()
     try:
-        bundle(args.app.resolve(), args.freerdp_build.resolve(), args.dependency_prefix.resolve())
+        bundle(
+            args.app.resolve(),
+            args.freerdp_build.resolve(),
+            args.dependency_prefix.resolve(),
+            role=args.role,
+        )
     except (OSError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"MacRemote bundling failed: {error}", file=sys.stderr)
         return 2

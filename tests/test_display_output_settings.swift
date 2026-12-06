@@ -10,8 +10,25 @@ struct DisplayOutputRegression {
         precondition(DisplaySize(text: "1920 x 1080") == output1080)
         precondition(DisplaySize(text: "2304 × 1296") == output1296)
         precondition(DisplaySize(text: "2560x1440") == DisplaySize(2560, 1440))
-        precondition(DisplaySize(text: "3440x1440") == nil)
+        precondition(DisplaySize(text: "3440x1440") == DisplaySize(3440, 1440))
+        precondition(DisplaySize(text: "2560x1600") == DisplaySize(2560, 1600))
         precondition(DisplaySize(text: "1921x1080") == nil)
+        precondition(DisplaySize(widthText: "3440", heightText: "1440") == DisplaySize(3440, 1440))
+        precondition(DisplaySize(widthText: " 1920 ", heightText: " 1080 ") == output1080)
+        precondition(DisplaySize(widthText: "2561", heightText: "1440") == nil)
+        precondition(DisplaySize.validationHint(widthText: "2561", heightText: "1440").contains("even"))
+
+        // Ultrawide 21:9 scaling generates proportional even modes and reuses existing HiDPI modes.
+        let ultrawide = DisplaySize(3440, 1440)
+        let ultrawideModes = DisplayScalePlan.modes(base: ultrawide)
+        precondition(ultrawideModes[0] == ultrawide)
+        precondition(ultrawideModes[7] == DisplaySize(1720, 720))
+        let uw135 = DisplayScalePlan.resolution(base: ultrawide, step: 4,
+                                                existing: [DisplaySize(2560, 1072)], tolerance: 3)!
+        precondition(uw135.selected == DisplaySize(2560, 1072) && uw135.isReused)
+        let uw150 = DisplayScalePlan.resolution(base: ultrawide, step: 5,
+                                                existing: [DisplaySize(2304, 964)], tolerance: 3)!
+        precondition(uw150.selected == DisplaySize(2304, 964) && uw150.isReused)
 
         let first = DisplayScalePlan.modes(base: output1080)
         let second = DisplayScalePlan.modes(base: output1296)
@@ -177,6 +194,8 @@ struct DisplayOutputRegression {
         }!.offset
         precondition(selection.outputText == output1296.label)
         precondition(selection.scaleStep == savedStep)
+        precondition(selection.draftWidthText == "2304")
+        precondition(selection.draftHeightText == "1296")
         precondition(selection.draftOutputText == output1296.label)
         precondition(selection.draftScaleStep == savedStep)
         let preview = savedStep == 4 ? 0 : 4
@@ -187,6 +206,12 @@ struct DisplayOutputRegression {
         selection.reloadSelection()
         precondition(selection.draftScaleStep == savedStep)
 
+        // Invalid width/height is rejected on explicit commit without overwriting saved output.
+        precondition(selection.commit(widthText: "2561", heightText: "1440", step: savedStep,
+                                      serverRunning: true) == .rejected)
+        precondition(selection.message?.contains("even") == true)
+        precondition(store.runningOutput() == output1296)
+
         if let step = DisplayScalePlan.modes(base: output1296).firstIndex(of: storedMode),
            currentMode.pixelWidth >= currentMode.width * 2 &&
            currentMode.pixelHeight >= currentMode.height * 2 {
@@ -194,6 +219,19 @@ struct DisplayOutputRegression {
                                           serverRunning: false)
             precondition(result == .saved)
             precondition(selection.chosenModeApplied)
+            // Output change while running applies live without forcing a server restart,
+            // and always keeps capture-logical.conf synchronized with the active mode.
+            if let liveStep = DisplayScalePlan.modes(base: output1080).firstIndex(of: storedMode) {
+                try? FileManager.default.removeItem(at: store.captureLogicalURL)
+                let liveResult = selection.commit(widthText: "1920", heightText: "1080",
+                                                  step: liveStep, serverRunning: true)
+                precondition(liveResult == .applied)
+                precondition(store.runningOutput() == output1080)
+                precondition((try? String(contentsOf: store.captureLogicalURL, encoding: .utf8))
+                    == "\(CGMainDisplayID()) \(currentMode.width) \(currentMode.height)\n")
+                precondition(selection.commit(widthText: "2304", heightText: "1296",
+                                              step: step, serverRunning: true) == .applied)
+            }
         }
 
         // The selected nominal value survives reopening even if the matched
@@ -212,10 +250,10 @@ struct DisplayOutputRegression {
     private static func testExistingModeMatching() {
         let base = DisplaySize(2112, 1188) // At 110%, ideal logical height is 1080.
         let step = 2
-        let near = DisplaySize(1866, 1050) // 2.8% below ideal, near-16:9 pixel rounding.
+        let near = DisplaySize(1867, 1050) // 2.8% below ideal, odd logical width from system Retina mode.
         let nominal = DisplayScalePlan.modes(base: base)[step]
         precondition(nominal == DisplaySize(1920, 1080))
-        precondition(!near.isValid) // Not a creatable exact 16:9 override.
+        precondition(!near.isValid) // Odd width is not a creatable even override.
         precondition(DisplayScalePlan.isCompatibleExisting(near, base: base))
         let strict = DisplayScalePlan.resolution(base: base, step: step,
                                                  existing: [near], tolerance: 0)!

@@ -7,8 +7,8 @@ struct DisplaySize: Hashable, Codable, Comparable {
     var label: String { "\(width) × \(height)" }
     var isSixteenNine: Bool { width * 9 == height * 16 }
     var isValid: Bool {
-        width >= 800 && width <= 8192 && height >= 450 && height <= 4320 &&
-            width % 2 == 0 && height % 2 == 0 && isSixteenNine
+        width >= 640 && width <= 8192 && height >= 450 && height <= 4320 &&
+            width % 2 == 0 && height % 2 == 0
     }
 
     init(_ width: Int, _ height: Int) {
@@ -24,6 +24,29 @@ struct DisplaySize: Hashable, Codable, Comparable {
         guard parts.count == 2, let w = Int(parts[0]), let h = Int(parts[1]) else { return nil }
         self.init(w, h)
         guard isValid else { return nil }
+    }
+
+    init?(widthText: String, heightText: String) {
+        let wText = widthText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hText = heightText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let w = Int(wText), let h = Int(hText) else { return nil }
+        self.init(w, h)
+        guard isValid else { return nil }
+    }
+
+    static func validationHint(widthText: String, heightText: String) -> String {
+        let wText = widthText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hText = heightText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let w = Int(wText), let h = Int(hText) else {
+            return "Enter numeric width and height (e.g. 1920 and 1080)."
+        }
+        guard w >= 640 && w <= 8192 && h >= 450 && h <= 4320 else {
+            return "Resolution must be within 640×450 to 8192×4320."
+        }
+        guard w % 2 == 0 && h % 2 == 0 else {
+            return "Width and height must both be even numbers."
+        }
+        return "Enter an even resolution (e.g. 1920 × 1080 or 3440 × 1440)."
     }
 
     static func < (lhs: DisplaySize, rhs: DisplaySize) -> Bool {
@@ -54,8 +77,14 @@ enum DisplayScalePlan {
 
     static func modes(base: DisplaySize) -> [DisplaySize] {
         percentages.map { percent in
-            let n = max(1, Int((Double(base.width) * 100 / (32 * Double(percent))).rounded()))
-            return DisplaySize(n * 32, n * 18)
+            if base.isSixteenNine {
+                let n = max(1, Int((Double(base.width) * 100 / (32 * Double(percent))).rounded()))
+                return DisplaySize(n * 32, n * 18)
+            }
+            if percent == 100 { return base }
+            let w = max(2, Int((Double(base.width) * 100 / (2 * Double(percent))).rounded())) * 2
+            let h = max(2, Int((Double(base.height) * 100 / (2 * Double(percent))).rounded())) * 2
+            return DisplaySize(w, h)
         }
     }
 
@@ -67,10 +96,10 @@ enum DisplayScalePlan {
         100.0 * Double(base.width) / Double(mode.width)
     }
 
-    // Kept separate from DisplaySize.isValid: RDP output must be exactly even
-    // 16:9, but a system-provided Retina mode may round to odd logical pixels.
+    // Kept separate from DisplaySize.isValid: RDP output must be even,
+    // but a system-provided Retina mode (e.g. 2400x1005) may have odd logical pixels.
     static func isCompatibleExisting(_ mode: DisplaySize, base: DisplaySize) -> Bool {
-        guard mode.width >= 800, mode.width <= 8192,
+        guard mode.width >= 640, mode.width <= 8192,
               mode.height >= 450, mode.height <= 4320 else { return false }
         let ratio = Double(mode.width) / Double(mode.height)
         let expected = Double(base.width) / Double(base.height)

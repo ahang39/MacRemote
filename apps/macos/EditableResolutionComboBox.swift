@@ -1,51 +1,62 @@
-import AppKit
 import SwiftUI
 
-struct EditableResolutionComboBox: NSViewRepresentable {
-    @Binding var value: String
-    let options: [String]
-    let commit: (String) -> Void
+struct ResolutionInputRow: View {
+    @Binding var widthText: String
+    @Binding var heightText: String
+    let presets: [DisplaySize]
+    let onSelectPreset: (DisplaySize) -> Void
+    let onSubmit: () -> Void
 
-    final class Coordinator: NSObject, NSComboBoxDelegate, NSTextFieldDelegate {
-        var parent: EditableResolutionComboBox
-        init(_ parent: EditableResolutionComboBox) { self.parent = parent }
-
-        func comboBoxSelectionDidChange(_ notification: Notification) {
-            guard let combo = notification.object as? NSComboBox else { return }
-            let selection = combo.stringValue
-            parent.value = selection
-            parent.commit(selection)
-        }
-        func controlTextDidChange(_ notification: Notification) {
-            guard let combo = notification.object as? NSComboBox else { return }
-            parent.value = combo.stringValue
-        }
-        func controlTextDidEndEditing(_ notification: Notification) {
-            guard let combo = notification.object as? NSComboBox else { return }
-            parent.value = combo.stringValue
-            parent.commit(combo.stringValue)
-        }
+    private var currentSize: DisplaySize? {
+        DisplaySize(widthText: widthText, heightText: heightText)
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-    func makeNSView(context: Context) -> NSComboBox {
-        let combo = NSComboBox(frame: .zero)
-        combo.isEditable = true
-        combo.completes = true
-        combo.numberOfVisibleItems = 10
-        combo.delegate = context.coordinator
-        combo.addItems(withObjectValues: options)
-        combo.stringValue = value
-        return combo
-    }
-    func updateNSView(_ combo: NSComboBox, context: Context) {
-        context.coordinator.parent = self
-        if combo.objectValues.map({ "\($0)" }) != options {
-            combo.removeAllItems()
-            combo.addItems(withObjectValues: options)
-        }
-        if combo.stringValue != value && combo.currentEditor() == nil {
-            combo.stringValue = value
+    var body: some View {
+        HStack(spacing: 4) {
+            TextField("Width", text: $widthText)
+                .textFieldStyle(.roundedBorder)
+                .font(.callout.monospacedDigit())
+                .multilineTextAlignment(.trailing)
+                .frame(width: 56)
+                .onSubmit(onSubmit)
+                .accessibilityLabel("RDP output width")
+
+            Text("×")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .accessibilityHidden(true)
+
+            TextField("Height", text: $heightText)
+                .textFieldStyle(.roundedBorder)
+                .font(.callout.monospacedDigit())
+                .multilineTextAlignment(.trailing)
+                .frame(width: 56)
+                .onSubmit(onSubmit)
+                .accessibilityLabel("RDP output height")
+
+            Menu {
+                ForEach(presets, id: \.self) { size in
+                    Button {
+                        onSelectPreset(size)
+                    } label: {
+                        if currentSize == size {
+                            Label(size.label, systemImage: "checkmark")
+                        } else {
+                            Text(size.label)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 20, height: 22)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Choose a preset resolution")
+            .accessibilityLabel("Resolution presets")
         }
     }
 }

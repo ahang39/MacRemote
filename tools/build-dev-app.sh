@@ -19,6 +19,7 @@ expected_commit="65bcca1913a28cbdd7eb913599f692bd2b707991"
 mkdir -p "$output"
 work="$(mktemp -d "$build_root/.app-build-XXXXXXXX")"
 native_build="$work/native-build"
+client_core_build="$work/client-core-build"
 trap '/bin/rm -rf -- "$work"' EXIT
 
 python3 "$repo/tools/bootstrap-deps.py"
@@ -152,6 +153,52 @@ cmake -S "$repo" -B "$native_build" -G Ninja \
 cmake --build "$native_build" --parallel "${MACREMOTE_BUILD_JOBS:-4}"
 ctest --test-dir "$native_build" --output-on-failure
 
+# Build clean upstream FreeRDP 3.33.1 client tree (completely isolated from server patches).
+freerdp_client_source="${FREERDP_CLIENT_SOURCE_ROOT:-$build_root/sources/FreeRDP-$version-clean}"
+freerdp_client_build="${FREERDP_CLIENT_BUILD_ROOT:-$build_root/$target_arch/build/freerdp-client-clean}"
+if [[ ! -d "$freerdp_client_source/.git" ]]; then
+  mkdir -p "$build_root/sources"
+  git clone -q "$freerdp_source" "$freerdp_client_source"
+  git -C "$freerdp_client_source" checkout -q --force "$expected_commit"
+fi
+client_commit="$(git -C "$freerdp_client_source" rev-parse HEAD 2>/dev/null || true)"
+if [[ "$client_commit" != "$expected_commit" ]]; then
+  echo "Client FreeRDP source is not pinned commit $expected_commit: $freerdp_client_source" >&2
+  exit 2
+fi
+if [[ -n "$(git -C "$freerdp_client_source" status --porcelain)" ]]; then
+  echo "Client FreeRDP source must remain clean upstream: $freerdp_client_source" >&2
+  exit 2
+fi
+
+cmake -S "$freerdp_client_source" -B "$freerdp_client_build" -G Ninja \
+  -DCMAKE_C_FLAGS="-I$dependency_prefix/include" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+  -DCMAKE_OSX_ARCHITECTURES="$target_arch" \
+  -DCMAKE_PREFIX_PATH="$dependency_prefix" \
+  -DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local" \
+  -DOPENSSL_ROOT_DIR="$dependency_prefix" \
+  -DOPENSSL_SSL_LIBRARY="$dependency_prefix/lib/libssl.3.dylib" \
+  -DOPENSSL_CRYPTO_LIBRARY="$dependency_prefix/lib/libcrypto.3.dylib" \
+  -DBUILD_SHARED_LIBS=ON -DWITH_SERVER=OFF -DWITH_SHADOW=OFF -DWITH_PROXY=OFF \
+  -DWITH_CLIENT=ON -DWITH_CLIENT_CHANNELS=ON -DWITH_CLIENT_COMMON=ON \
+  -DWITH_CLIENT_MAC=OFF -DWITH_CLIENT_SDL=OFF -DWITH_SAMPLE=OFF -DWITH_X11=OFF \
+  -DCHANNEL_URBDRC=OFF -DWITH_APPLE_VIDEOTOOLBOX=ON -DWITH_FFMPEG=OFF \
+  -DWITH_SWSCALE=OFF -DWITH_CAIRO=OFF -DWITH_CUPS=OFF -DWITH_PCSC=OFF \
+  -DWITH_PKCS11=OFF -DWITH_KRB5=OFF -DWITH_OPUS=ON -DWITH_OPENSSL=ON \
+  -DWITH_RDPEUDP=ON -DWITH_VERBOSE_WINPR_ASSERT=OFF \
+  -DWITH_UNICODE_BUILTIN=ON -DWITH_SIMD=ON
+
+cmake --build "$freerdp_client_build" --parallel "${MACREMOTE_BUILD_JOBS:-4}" \
+  --target freerdp-client
+
+cmake -S "$repo/src/client" -B "$client_core_build" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+  -DFREERDP_CLIENT_SOURCE_ROOT="$freerdp_client_source" \
+  -DFREERDP_CLIENT_BUILD_ROOT="$freerdp_client_build"
+cmake --build "$client_core_build" --parallel "${MACREMOTE_BUILD_JOBS:-4}"
+ctest --test-dir "$client_core_build" --output-on-failure
+
 # Validate app preference persistence without altering the user's defaults.
 xcrun swiftc -O -parse-as-library -swift-version 5 \
   "$repo/apps/macos/ListenPortSettings.swift" \
@@ -183,6 +230,23 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
   "$repo/tests/test_server_restart_policy.swift" \
   -o "$work/test-server-restart-policy"
 "$work/test-server-restart-policy"
+
+xcrun swiftc -O -parse-as-library -swift-version 5 \
+  "$repo/apps/macos/BandwidthModeSettings.swift" \
+  "$repo/apps/macos/ClientProfileStore.swift" \
+  "$repo/tests/test_client_profile_store.swift" \
+  -o "$work/test-client-profile-store"
+"$work/test-client-profile-store"
+
+xcrun swiftc -O -parse-as-library -swift-version 5 \
+  "$repo/apps/macos/BandwidthModeSettings.swift" \
+  "$repo/apps/macos/ClientProfileStore.swift" \
+  "$repo/apps/macos/DefaultHandlerService.swift" \
+  "$repo/apps/macos/ClientApp/RDPLaunchRouter.swift" \
+  "$repo/apps/macos/ClientApp/GameInputController.swift" \
+  "$repo/tests/test_client_launch_and_game.swift" \
+  -o "$work/test-client-launch-and-game"
+"$work/test-client-launch-and-game" "$repo/apps/macos/ClientApp/Info.plist"
 
 native="$native_build/macremote"
 [[ -x "$native" ]] || { echo "MacRemote native server missing" >&2; exit 2; }
@@ -221,6 +285,8 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
   "$repo/apps/macos/MacRemoteApp.swift" \
   "$repo/apps/macos/MacRemoteDelegate.swift" \
   "$repo/apps/macos/MacRemoteMenu.swift" \
+  "$repo/apps/macos/ClientProfileStore.swift" \
+  "$repo/apps/macos/DefaultHandlerService.swift" \
   "$repo/apps/macos/ServerController.swift" \
   "$repo/apps/macos/BandwidthModeSettings.swift" \
   "$repo/apps/macos/ListenPortSettings.swift" \
@@ -244,9 +310,52 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
   "$repo/apps/macos/DisplayActivationTool.swift" \
   -o "$bundle/Contents/MacOS/macremote-display-activate"
 
-# Recursively bundle FreeRDP and its private dependency graph.
-python3 "$repo/tools/bundle-runtime.py" "$bundle" \
+# Assemble nested standalone client app (Contents/Helpers/MacRemoteClient.app).
+client_bundle="$bundle/Contents/Helpers/MacRemoteClient.app"
+mkdir -p "$client_bundle/Contents/MacOS" "$client_bundle/Contents/Resources/Licenses"
+cp "$repo/apps/macos/ClientApp/Info.plist" "$client_bundle/Contents/Info.plist"
+cp "$bundle/Contents/Resources/MacRemote.icns" "$client_bundle/Contents/Resources/MacRemote.icns"
+cp "$licenses/"* "$client_bundle/Contents/Resources/Licenses/"
+
+xcrun swiftc -O -parse-as-library -swift-version 5 \
+  -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
+  -import-objc-header "$repo/apps/macos/ClientApp/ClientBridge.h" \
+  -I "$repo/src/client" \
+  "$repo/apps/macos/BandwidthModeSettings.swift" \
+  "$repo/apps/macos/ClientProfileStore.swift" \
+  "$repo/apps/macos/DefaultHandlerService.swift" \
+  "$repo/apps/macos/ClientApp/RDPLaunchRouter.swift" \
+  "$repo/apps/macos/ClientApp/GameInputController.swift" \
+  "$repo/apps/macos/ClientApp/MetalSessionView.swift" \
+  "$repo/apps/macos/ClientApp/SessionWindowController.swift" \
+  "$repo/apps/macos/ClientApp/ClientAppMain.swift" \
+  "$client_core_build/libmacremote-client-core.a" \
+  "$freerdp_client_build/client/common/libfreerdp-client3.dylib" \
+  "$freerdp_client_build/libfreerdp/libfreerdp3.dylib" \
+  "$freerdp_client_build/winpr/libwinpr/libwinpr3.dylib" \
+  -framework AppKit -framework ApplicationServices -framework Metal -framework MetalKit -framework Security -framework CoreGraphics \
+  -o "$client_bundle/Contents/MacOS/MacRemoteClient"
+
+# Recursively bundle and audit nested client app against clean client FreeRDP tree.
+python3 "$repo/tools/bundle-runtime.py" "$client_bundle" --role client \
+  --freerdp-build "$freerdp_client_build" --dependency-prefix "$dependency_prefix"
+
+# Recursively bundle and audit outer server app against patched server FreeRDP tree.
+python3 "$repo/tools/bundle-runtime.py" "$bundle" --role server \
   --freerdp-build "$freerdp_build" --dependency-prefix "$dependency_prefix"
+
+# Sign strictly inside-out: nested MacRemoteClient.app first, then outer MacRemote.app.
+for dylib in "$client_bundle"/Contents/Frameworks/*.dylib "$client_bundle"/Contents/Frameworks/ossl-modules/*.dylib; do
+  codesign --force --options runtime --sign "$sign_identity" "$dylib" >/dev/null
+done
+codesign --force --options runtime \
+  --entitlements "$repo/apps/macos/server-dev.entitlements" \
+  --sign "$sign_identity" "$client_bundle/Contents/MacOS/MacRemoteClient"
+codesign --force --options runtime \
+  --entitlements "$repo/apps/macos/server-dev.entitlements" \
+  --sign "$sign_identity" "$client_bundle"
+codesign --verify --deep --strict --verbose=2 "$client_bundle"
+plutil -lint "$client_bundle/Contents/Info.plist"
 
 for dylib in "$bundle"/Contents/Frameworks/*.dylib "$bundle"/Contents/Frameworks/ossl-modules/*.dylib; do
   codesign --force --options runtime --sign "$sign_identity" "$dylib" >/dev/null

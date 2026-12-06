@@ -32,10 +32,12 @@ static void test_profiles_and_budget(void)
     assert(high->audioPreferLossless);
     assert(high->refineFrames == 1);
 
-    /* Low mode: strict <= 200 KB/s wire budget (including >=15% framing/TLS/TCP margin). */
-    assert(low->maxFps == 15);
-    assert(low->maxInFlight <= 3);
-    assert(low->pacerBytesPerSec > 0 && low->pacerBurstBytes > 0);
+    /* Low mode: avg < 200 KB/s wire budget (with >=15% framing/TLS/TCP margin) and >=1 MB burst. */
+    assert(low->maxFps == 30);
+    assert(low->h264Bitrate == 3500000);
+    assert(low->maxInFlight == 4);
+    assert(low->pacerBytesPerSec == 165000);
+    assert(low->pacerBurstBytes >= 1000000);
     assert(!low->audioPreferLossless);
     assert(low->wireBudgetBytesPerSec == 200000);
     /* Account for AAC-LC minimum 64 kbps (8,000 B/s) as worst-case compressed audio. */
@@ -52,18 +54,24 @@ static void test_token_bucket_pacer(void)
     uint64_t now = 1000;
     shadow_pacer_configure(&pacer, low->pacerBytesPerSec, low->pacerBurstBytes, now);
 
-    /* Initial burst allows immediate keyframe (e.g. 90 KB) with 0 ms delay. */
+    /* Large burst (e.g. 5 x 200 KB window-switch/scroll frames = 1 MB) passes with 0 ms stall. */
+    for (int i = 0; i < 5; i++) {
+        assert(shadow_pacer_wait_ms(&pacer, now) == 0);
+        shadow_pacer_consume(&pacer, 200000, now);
+    }
     assert(shadow_pacer_wait_ms(&pacer, now) == 0);
-    shadow_pacer_consume(&pacer, 90000, now);
-    const uint32_t waitAfterIdr = shadow_pacer_wait_ms(&pacer, now);
-    assert(waitAfterIdr > 100 && waitAfterIdr < 400);
 
-    /* Simulate 10 seconds of heavy 25 KB frames: sustained output cannot exceed pacer rate. */
-    now += 5000; /* full refill after idle */
+    /* Once the burst bucket is exhausted by an oversize frame, debt is capped to <=500 ms. */
+    shadow_pacer_consume(&pacer, 600000, now);
+    const uint32_t waitAfterBurst = shadow_pacer_wait_ms(&pacer, now);
+    assert(waitAfterBurst > 400 && waitAfterBurst <= 505);
+
+    /* Simulate 30 seconds of sustained heavy load: long-term average converges to pacer rate. */
+    now += 10000; /* full refill after idle */
     assert(shadow_pacer_wait_ms(&pacer, now) == 0);
     uint64_t sentBytes = 0;
     const uint64_t start = now;
-    const uint64_t end = start + 10000;
+    const uint64_t end = start + 30000;
     while (now < end) {
         const uint32_t w = shadow_pacer_wait_ms(&pacer, now);
         if (w == 0) {
@@ -74,9 +82,9 @@ static void test_token_bucket_pacer(void)
             now += w;
         }
     }
-    const double avgBps = (double)sentBytes / 10.0;
-    /* Burst at start adds at most burstBytes/10s (~6.4 KB/s) over steady-state 155 KB/s. */
-    assert(avgBps <= (double)low->pacerBytesPerSec + (double)low->pacerBurstBytes / 10.0 + 3000.0);
+    const double avgBps = (double)sentBytes / 30.0;
+    /* Initial burst amortizes over 30s (burstBytes/30s) on top of steady-state 165 KB/s. */
+    assert(avgBps <= (double)low->pacerBytesPerSec + (double)low->pacerBurstBytes / 30.0 + 3000.0);
     assert(avgBps >= (double)low->pacerBytesPerSec * 0.90);
 
     /* Switching back to High disables pacing immediately. */
@@ -89,10 +97,10 @@ static void test_fps_gate_and_rtt(void)
     /* High (60 fps) never introduces artificial FPS gating delay. */
     assert(shadow_fps_wait_ms(1000, 60, 1005) == 0);
 
-    /* Low (15 fps -> 66 ms interval): immediate after idle, gated during motion. */
-    assert(shadow_fps_wait_ms(0, 15, 1000) == 0);
-    assert(shadow_fps_wait_ms(1000, 15, 1066) == 0);
-    assert(shadow_fps_wait_ms(1000, 15, 1016) == 50);
+    /* Low (30 fps -> 33 ms interval): immediate after idle, gated during motion. */
+    assert(shadow_fps_wait_ms(0, 30, 1000) == 0);
+    assert(shadow_fps_wait_ms(1000, 30, 1033) == 0);
+    assert(shadow_fps_wait_ms(1000, 30, 1016) == 17);
 
     /* RTT ring & p50/p95 calculation. */
     ShadowRttTracker rtt = { 0 };

@@ -1,0 +1,378 @@
+import AppKit
+import SwiftUI
+
+@main
+struct MacRemoteClientApp {
+    private static func configureBundledOpenSSLModules() {
+        guard let frameworksURL = Bundle.main.privateFrameworksURL else { return }
+        let modulesURL = frameworksURL.appendingPathComponent("ossl-modules", isDirectory: true)
+        let legacyURL = modulesURL.appendingPathComponent("legacy.dylib")
+        if FileManager.default.isReadableFile(atPath: legacyURL.path) {
+            setenv("OPENSSL_MODULES", modulesURL.path, 1)
+        }
+    }
+
+    @MainActor static func main() {
+        configureBundledOpenSSLModules()
+        let app = NSApplication.shared
+        let delegate = ClientAppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.regular)
+        app.run()
+    }
+}
+
+@MainActor
+final class ClientAppDelegate: NSObject, NSApplicationDelegate {
+    private var controllers: [UUID: SessionWindowController] = [:]
+    private var quickConnectWindow: NSWindow?
+    private var confirmWindows: [UUID: NSWindow] = [:]
+    private var launchObserver: NSObjectProtocol?
+    private let profileStore = ClientProfileStore()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installMainMenu()
+        launchObserver = DistributedNotificationCenter.default().addObserver(
+            forName: ClientAppLauncher.openLaunchNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let path = note.object as? String else { return }
+            Task { @MainActor in
+                self?.consumeAndOpenHandoff(path: path)
+            }
+        }
+        processLaunchArguments(ProcessInfo.processInfo.arguments)
+        if controllers.isEmpty && confirmWindows.isEmpty {
+            showQuickConnectFallback()
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if url.scheme?.lowercased() == DefaultHandlerService.rdpScheme {
+                if let req = RDPLaunchRouter.parseURI(url) {
+                    routeExternalRequest(req)
+                }
+            } else if url.isFileURL && url.pathExtension.lowercased() == "rdp" {
+                if let req = RDPLaunchRouter.parseRDPFile(at: url) {
+                    routeExternalRequest(req)
+                }
+            }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let launchObserver {
+            DistributedNotificationCenter.default().removeObserver(launchObserver)
+        }
+        for controller in controllers.values {
+            controller.bridge.disconnect()
+        }
+        controllers.removeAll()
+    }
+
+    private func consumeAndOpenHandoff(path: String) {
+        let allowedDir = ClientProfileStore().launchesDirectory.standardizedFileURL.path
+        let candidate = URL(fileURLWithPath: path).standardizedFileURL
+        guard candidate.path.hasPrefix(allowedDir + "/") else { return }
+        if let payload = try? ClientProfileStore.consumeLaunchPayload(at: candidate) {
+            openSession(payload: payload)
+        }
+    }
+
+    private func processLaunchArguments(_ args: [String]) {
+        var idx = 1
+        while idx < args.count {
+            if args[idx] == "--launch", idx + 1 < args.count {
+                let path = args[idx + 1]
+                idx += 2
+                consumeAndOpenHandoff(path: path)
+            } else if args[idx].lowercased().hasPrefix("rdp://") {
+                if let req = RDPLaunchRouter.parseURIString(args[idx]) {
+                    routeExternalRequest(req)
+                }
+                idx += 1
+            } else if args[idx].lowercased().hasSuffix(".rdp") {
+                if let req = RDPLaunchRouter.parseRDPFile(at: URL(fileURLWithPath: args[idx])) {
+                    routeExternalRequest(req)
+                }
+                idx += 1
+            } else {
+                idx += 1
+            }
+        }
+    }
+
+    private func routeExternalRequest(_ request: ExternalRDPRequest) {
+        let profiles = profileStore.loadProfiles()
+        let matched = RDPLaunchRouter.isWhitelisted(request, profiles: profiles)
+        let storedPassword = matched.flatMap { profileStore.loadPassword(for: $0.id) } ?? ""
+
+        // Non-whitelisted hosts, hosts requesting drive redirection, or missing credentials
+        // ALWAYS require explicit user confirmation before any network/credential submission.
+        if let matched, !storedPassword.isEmpty, !request.driveRedirectionRequested {
+            var updated = matched
+            updated.lastUsedAt = Date()
+            _ = try? profileStore.upsert(updated)
+            openSession(payload: ClientLaunchPayload(profile: updated, password: storedPassword))
+            return
+        }
+
+        let confirmID = UUID()
+        let model = ExternalLaunchConfirmModel(
+            request: request,
+            matchedProfile: matched,
+            storedPassword: storedPassword
+        )
+        let view = ExternalLaunchConfirmationView(
+            model: model,
+            onConfirm: { [weak self] payload, saveToWhitelist in
+                guard let self else { return }
+                if saveToWhitelist {
+                    let profile = ClientConnectionProfile(
+                        id: payload.profileID ?? UUID(),
+                        name: payload.name,
+                        host: payload.host,
+                        port: payload.port,
+                        domain: payload.domain,
+                        username: payload.username,
+                        bandwidthMode: payload.bandwidthMode,
+                        trustedCertFingerprint: payload.trustedCertFingerprint,
+                        rdpFilePath: payload.rdpFilePath,
+                        lastUsedAt: Date()
+                    )
+                    _ = try? self.profileStore.upsert(profile)
+                    if !payload.password.isEmpty {
+                        self.profileStore.savePassword(payload.password, for: profile.id)
+                    }
+                }
+                self.confirmWindows.removeValue(forKey: confirmID)?.close()
+                self.openSession(payload: payload)
+            },
+            onCancel: { [weak self] in
+                self?.confirmWindows.removeValue(forKey: confirmID)?.close()
+            }
+        )
+
+        quickConnectWindow?.close()
+        quickConnectWindow = nil
+
+        let hosting = NSHostingController(rootView: view)
+        let win = NSWindow(contentViewController: hosting)
+        win.title = "Confirm RDP Connection"
+        win.styleMask = [.titled, .closable]
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        confirmWindows[confirmID] = win
+    }
+
+    private func openSession(payload: ClientLaunchPayload) {
+        quickConnectWindow?.close()
+        quickConnectWindow = nil
+
+        let sessionID = UUID()
+        let controller = SessionWindowController(payload: payload) { [weak self] in
+            self?.controllers.removeValue(forKey: sessionID)
+        }
+        controllers[sessionID] = controller
+        controller.startSession()
+    }
+
+    private func openRDPFile(_ url: URL) {
+        guard let preview = ClientEndpointParser.previewRDPFile(at: url) else { return }
+        showQuickConnectFallback(
+            prefillHost: preview.port == 3389 ? preview.host : "\(preview.host):\(preview.port)",
+            prefillDomain: preview.domain,
+            prefillUser: preview.username,
+            rdpFilePath: url.path
+        )
+    }
+
+    private func showQuickConnectFallback(
+        prefillHost: String = "",
+        prefillDomain: String = "",
+        prefillUser: String = "",
+        rdpFilePath: String? = nil
+    ) {
+        let view = StandaloneQuickConnectView(
+            initialHost: prefillHost,
+            initialDomain: prefillDomain,
+            initialUser: prefillUser,
+            rdpFilePath: rdpFilePath
+        ) { [weak self] payload in
+            self?.openSession(payload: payload)
+        }
+        let hosting = NSHostingController(rootView: view)
+        let win = NSWindow(contentViewController: hosting)
+        win.title = "MacRemote Client"
+        win.styleMask = [.titled, .closable, .miniaturizable]
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        quickConnectWindow = win
+    }
+
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit MacRemote Client", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        let closeItem = NSMenuItem(
+            title: "Close Session Window",
+            action: #selector(NSWindow.performClose(_:)),
+            keyEquivalent: "w"
+        )
+        closeItem.keyEquivalentModifierMask = [.control, .option]
+        windowMenu.addItem(closeItem)
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "")
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+}
+
+@MainActor
+private final class StandaloneQuickConnectModel: ObservableObject {
+    @Published var address: String
+    @Published var accountType: ClientAccountType
+    @Published var domain: String
+    @Published var username: String
+    @Published var password: String = ""
+    @Published var mode: BandwidthMode = .high
+    @Published var errorText: String?
+    let rdpFilePath: String?
+
+    init(initialHost: String, initialDomain: String, initialUser: String, rdpFilePath: String?) {
+        self.address = initialHost
+        self.domain = initialDomain
+        self.username = initialUser
+        self.accountType = (initialDomain.isEmpty && initialUser.isEmpty)
+            ? .microsoft
+            : ClientAccountType.infer(domain: initialDomain, username: initialUser)
+        self.rdpFilePath = rdpFilePath
+    }
+}
+
+private struct StandaloneQuickConnectView: View {
+    @ObservedObject var model: StandaloneQuickConnectModel
+    let onConnect: (ClientLaunchPayload) -> Void
+
+    private let accent = Color(red: 0.831, green: 0.529, blue: 0.322)
+
+    init(
+        initialHost: String,
+        initialDomain: String,
+        initialUser: String,
+        rdpFilePath: String?,
+        onConnect: @escaping (ClientLaunchPayload) -> Void
+    ) {
+        self.model = StandaloneQuickConnectModel(
+            initialHost: initialHost,
+            initialDomain: initialDomain,
+            initialUser: initialUser,
+            rdpFilePath: rdpFilePath
+        )
+        self.onConnect = onConnect
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Connect to Remote Computer")
+                .font(.headline)
+
+            TextField("Host or IP[:port]", text: $model.address)
+                .textFieldStyle(.roundedBorder)
+
+            Picker("Account type", selection: $model.accountType) {
+                ForEach(ClientAccountType.allCases) { type in
+                    Text(type.shortLabel).tag(type)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            if model.accountType == .domain {
+                HStack(spacing: 8) {
+                    TextField("Domain (e.g. CORP)", text: $model.domain)
+                        .textFieldStyle(.roundedBorder)
+                    TextField(model.accountType.usernamePlaceholder, text: $model.username)
+                        .textFieldStyle(.roundedBorder)
+                }
+            } else {
+                TextField(model.accountType.usernamePlaceholder, text: $model.username)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: model.username) { _, value in
+                        if model.accountType == .local && value.contains("@") {
+                            model.accountType = .microsoft
+                        }
+                    }
+            }
+
+            SecureField(model.accountType.passwordPlaceholder, text: $model.password)
+                .textFieldStyle(.roundedBorder)
+
+            Text(model.accountType.helperHint)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Picker("Mode", selection: $model.mode) {
+                ForEach(BandwidthMode.allCases) { option in
+                    Text(option.shortLabel).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text(model.mode == .high
+                 ? "Ultra-smooth LAN · AVC444v2 · RDPEUDP · native HiDPI"
+                 : "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if let errorText = model.errorText {
+                Text(errorText)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            HStack {
+                Spacer()
+                Button("Connect") { connect() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 360)
+    }
+
+    private func connect() {
+        guard let parsed = ClientEndpointParser.parseAddress(model.address) else {
+            model.errorText = "Enter a valid host or IP[:port]."
+            return
+        }
+        let identity = model.accountType.resolve(domain: model.domain, username: model.username)
+        let profile = ClientConnectionProfile(
+            host: parsed.host,
+            port: parsed.port,
+            domain: identity.domain,
+            username: identity.user,
+            bandwidthMode: model.mode,
+            rdpFilePath: model.rdpFilePath
+        )
+        onConnect(ClientLaunchPayload(profile: profile, password: model.password))
+    }
+}

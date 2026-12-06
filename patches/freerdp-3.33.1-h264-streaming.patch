@@ -639,12 +639,12 @@ index c5728d3..d884302 100644
  
 +static void videotoolbox_encoder_set_data_rate_limits(H264_CONTEXT_VT_ENCODER *enc, UINT32 bitRate)
 +{
-+	/* Only enforce a 1-second DataRateLimits cap (~1.2x avg) on bandwidth-constrained
-+	 * profiles (e.g. Low WAN mode). High LAN profiles need unrestricted burst headroom
-+	 * for crisp large-area desktop updates. */
++	/* Allow >=1 MB/s 1-second burst headroom on Low WAN profiles so large
++	 * screen changes stay crisp; the upper token-bucket pacer enforces the
++	 * long-term average budget. High LAN profiles stay uncapped. */
 +	if (bitRate > 4000000u)
 +		return;
-+	const int64_t bytesPerSec = MAX((int64_t)(((uint64_t)bitRate * 6u) / 40u), 16384);
++	const int64_t bytesPerSec = MAX((int64_t)(((uint64_t)bitRate * 3u) / 8u), 1000000);
 +	const double windowSec = 1.0;
 +	CFNumberRef limit = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt64Type, &bytesPerSec);
 +	CFNumberRef duration = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &windowSec);
@@ -1635,7 +1635,7 @@ index 0000000..27d0a2c
 +		return;
 +	shadow_pacer_refill(pacer, nowMs);
 +	pacer->tokens -= (int64_t)bytes;
-+	const int64_t floorTokens = -(int64_t)pacer->burstBytes * 2;
++	const int64_t floorTokens = -(int64_t)(pacer->rateBytesPerSec / 2u);
 +	if (pacer->tokens < floorTokens)
 +		pacer->tokens = floorTokens;
 +}

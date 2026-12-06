@@ -13,10 +13,10 @@ enum DisplayOverrideInstaller {
         let sizes = try arguments.dropFirst().map { text -> (Int, Int) in
             let parts = text.lowercased().split(separator: "x")
             guard parts.count == 2, let w = Int(parts[0]), let h = Int(parts[1]),
-                  w >= 800, h >= 450, w <= 4096, h <= 2160,
-                  w % 2 == 0, h % 2 == 0, 9 * w == 16 * h else {
+                  w >= 640, h >= 450, w <= 4096, h <= 2160,
+                  w % 2 == 0, h % 2 == 0 else {
                 throw NSError(domain: "MacRemote Display Modes", code: 2,
-                    userInfo: [NSLocalizedDescriptionKey: "Invalid 16:9 resolution: \(text)"])
+                    userInfo: [NSLocalizedDescriptionKey: "Invalid even resolution: \(text)"])
             }
             return (w, h)
         }
