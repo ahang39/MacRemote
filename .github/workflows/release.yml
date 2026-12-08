@@ -193,6 +193,8 @@ jobs:
           sign "$app"
           codesign --verify --deep --strict "$app"
           codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "Authority=$signer"
+          # Verify NLA crypto after final signing on the isolated release runner.
+          "$client_app/Contents/MacOS/MacRemoteClient" --crypto-self-test
           # Audit and package before the temporary trust/keychain are removed.
           mkdir "$RUNNER_TEMP/release"
           name="MacRemote-v$VERSION-macos-$ARCH.dmg"

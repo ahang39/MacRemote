@@ -357,6 +357,8 @@ codesign --force --options runtime \
   --sign "$sign_identity" "$client_bundle"
 codesign --verify --deep --strict --verbose=2 "$client_bundle"
 plutil -lint "$client_bundle/Contents/Info.plist"
+# Exercise the signed, relocated client runtime, not the build-tree libraries.
+"$client_bundle/Contents/MacOS/MacRemoteClient" --crypto-self-test
 
 for dylib in "$bundle"/Contents/Frameworks/*.dylib "$bundle"/Contents/Frameworks/ossl-modules/*.dylib; do
   codesign --force --options runtime --sign "$sign_identity" "$dylib" >/dev/null

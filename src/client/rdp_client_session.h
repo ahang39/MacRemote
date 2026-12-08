@@ -87,6 +87,9 @@ typedef struct {
 
 typedef struct MRClientSession MRClientSession;
 
+/* Verify the bundled authentication crypto without starting a session. */
+bool mr_client_crypto_self_test(void);
+
 /* Pure spec helper for both runtime configuration and unit tests. */
 MRClientProfileSpec mr_client_profile_spec(MRClientBandwidthMode mode);
 

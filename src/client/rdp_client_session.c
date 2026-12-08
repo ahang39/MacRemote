@@ -32,6 +32,8 @@
 #include <freerdp/input.h>
 #include <freerdp/multitransport.h>
 #include <freerdp/settings.h>
+#include <winpr/custom-crypto.h>
+#include <winpr/ssl.h>
 #include <winpr/synch.h>
 #include <winpr/wlog.h>
 
@@ -91,6 +93,40 @@ static uint64_t monotonic_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+/* Exercise the same WinPR/OpenSSL runtime used for Windows NLA.
+ * Fixed public test vectors; no network or user credentials. */
+bool mr_client_crypto_self_test(void) {
+    static const uint8_t md4Expected[] = {
+        0xa4, 0x48, 0x01, 0x7a, 0xaf, 0x21, 0xd8, 0x52,
+        0x5f, 0xc1, 0x0a, 0xe8, 0x7a, 0xa6, 0x72, 0x9d
+    };
+    static const uint8_t rc4Expected[] = {
+        0xbb, 0xf3, 0x16, 0xe8, 0xd9, 0x40, 0xaf, 0x0a, 0xd3
+    };
+    uint8_t md4[sizeof(md4Expected)] = {0};
+    uint8_t rc4[sizeof(rc4Expected)] = {0};
+
+    if (!winpr_InitializeSSL(WINPR_SSL_INIT_DEFAULT)) return false;
+    if (!winpr_Digest(WINPR_MD_MD4, "abc", 3, md4, sizeof(md4)) ||
+        memcmp(md4, md4Expected, sizeof(md4)) != 0) {
+        fprintf(stderr, "MacRemote crypto self-test: MD4 failed\n");
+        return false;
+    }
+    WINPR_RC4_CTX *ctx = winpr_RC4_New("Key", 3);
+    if (!ctx) {
+        fprintf(stderr, "MacRemote crypto self-test: RC4 initialization failed\n");
+        return false;
+    }
+    BOOL ok = winpr_RC4_Update(ctx, sizeof(rc4), "Plaintext", rc4);
+    winpr_RC4_Free(ctx);
+    if (!ok || memcmp(rc4, rc4Expected, sizeof(rc4)) != 0) {
+        fprintf(stderr, "MacRemote crypto self-test: RC4 failed\n");
+        return false;
+    }
+    puts("MACREMOTE_CLIENT_CRYPTO_SELF_TEST=PASS (MD4, RC4)");
+    return true;
 }
 
 static pthread_once_t g_wlog_once = PTHREAD_ONCE_INIT;

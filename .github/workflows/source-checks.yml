@@ -26,6 +26,7 @@ jobs:
           zsh -n tools/build-dev-app.sh
           python3 -c "import ast, pathlib; ast.parse(pathlib.Path('tools/bundle-runtime.py').read_text()); ast.parse(pathlib.Path('tests/test_cli.py').read_text())"
           grep -q 'PolyForm Noncommercial License 1.0.0' LICENSE
+          python3 tests/test_bundle_runtime.py
 
       - name: Swift UI typecheck
         shell: bash

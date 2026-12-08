@@ -14,6 +14,9 @@ struct MacRemoteClientApp {
 
     @MainActor static func main() {
         configureBundledOpenSSLModules()
+        if CommandLine.arguments.contains("--crypto-self-test") {
+            exit(mr_client_crypto_self_test() ? 0 : 1)
+        }
         let app = NSApplication.shared
         let delegate = ClientAppDelegate()
         app.delegate = delegate

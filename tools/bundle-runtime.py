@@ -19,12 +19,15 @@ def run(*args):
 
 
 def dependencies(binary):
-    lines = run("/usr/bin/otool", "-L", binary).splitlines()
-    first_dependency = 2 if binary.suffix == ".dylib" else 1
-    return [
-        line.strip().split(" (compatibility version", 1)[0]
-        for line in lines[first_dependency:]
-    ]
+    # OpenSSL providers are MH_BUNDLE files, even with a .dylib suffix.
+    # Only LC_ID_DYLIB is an install name; every LC_*LOAD*_DYLIB is a dependency.
+    commands = run("/usr/bin/otool", "-l", binary)
+    return re.findall(
+        r"(?m)^\s*cmd LC_(?:LOAD_DYLIB|LOAD_WEAK_DYLIB|REEXPORT_DYLIB|"
+        r"LOAD_UPWARD_DYLIB|LAZY_LOAD_DYLIB)\s*\n\s*cmdsize \d+\s*\n"
+        r"\s*name (.+?) \(offset \d+\)",
+        commands,
+    )
 
 
 def rpaths(binary):
@@ -51,7 +54,7 @@ def resolve(name, origin, executable, search_paths):
 
 def relocate(binary, changes):
     arguments = []
-    if binary.suffix == ".dylib":
+    if re.search(r"(?m)^\s*cmd LC_ID_DYLIB\s*$", run("/usr/bin/otool", "-l", binary)):
         arguments.extend(("-id", "@loader_path/" + binary.name))
     for old, new in changes.items():
         if old != new:
