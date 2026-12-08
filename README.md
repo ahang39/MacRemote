@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.8.0-D48752" alt="v0.8.0"></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.8.1-D48752" alt="v0.8.1"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-444444?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-%26%20Intel-444444" alt="Apple Silicon and Intel">
   <a href="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml"><img src="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml/badge.svg" alt="Source checks"></a>
@@ -42,12 +42,12 @@ MacRemote brings full **two-way standard RDP** to macOS in a single self-contain
 
 ## Get started
 
-**Latest release: [v0.8.0](https://github.com/ahang39/MacRemote/releases/tag/v0.8.0)** · macOS 14 or newer.
+**Latest release: [v0.8.1](https://github.com/ahang39/MacRemote/releases/tag/v0.8.1)** · macOS 14 or newer.
 
 | Your Mac | Download |
 | --- | --- |
-| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.0/MacRemote-v0.8.0-macos-arm64.dmg)** |
-| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.0/MacRemote-v0.8.0-macos-x86_64.dmg)** |
+| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.1/MacRemote-v0.8.1-macos-arm64.dmg)** |
+| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.1/MacRemote-v0.8.1-macos-x86_64.dmg)** |
 
 1. Open the DMG and drag **MacRemote.app** into **Applications**.
 2. **To share this Mac:** grant **Screen & System Audio Recording** when prompted, turn on the server toggle (default **TCP 3389**), and connect from Windows via `mstsc /prompt /v:MAC_IP:3389` using your Mac account credentials.
@@ -58,7 +58,7 @@ For diagnostics when Windows `mstsc` does not prompt, use `python3 tools/make-ms
 These packages use a **fixed self-signed release certificate (`Ahang Open Source Release Signing`)** and are **not notarized**. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway**. When upgrading from earlier `v0.2.x` ad-hoc builds, macOS may ask you to remove and re-grant **Screen & System Audio Recording** (and **Accessibility**) once because the signing identity changed; updates signed with the same release certificate keep a consistent identity. Connect over a trusted private network or VPN; do not expose TCP 3389 directly to the Internet.
 
 > [!NOTE]
-> The [v0.8.0 release](https://github.com/ahang39/MacRemote/releases/tag/v0.8.0) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
+> The [v0.8.1 release](https://github.com/ahang39/MacRemote/releases/tag/v0.8.1) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
 
 ## Native RDP Client (`Connect`)
 
@@ -148,6 +148,8 @@ Read the [architecture](docs/ARCHITECTURE.md), [technical decisions](docs/adr/),
 The menu-bar server uses an automatic virtual-screen fallback **only when macOS has no online display**. Existing physical monitors and BetterDisplay-created virtual monitors are reused and never recreated or disconnected. For command-line use, add `--headless` to `macremote serve`; the default fallback size is `1920x1080`, or your saved RDP output size.
 
 ## Build from source
+
+**v0.8.1 fix:** Correct bundled OpenSSL legacy provider dependencies to restore Windows NLA authentication, including FRP-forwarded connections ([#2](https://github.com/ahang39/MacRemote/issues/2)). Added MD4/RC4 runtime self-tests and release signing checks.
 
 **v0.8.0 updates:** Added a standalone native macOS RDP client (`MacRemoteClient.app` helper isolated from `macremote-server`) with VideoToolbox H.264/AVC444v2 decoding, RDPEUDP multitransport with automatic reconnect & TCP fallback, dynamic `disp` resolution with 4K H.264-safe HiDPI scaling, CoreAudio playback, bidirectional clipboard, Mac-to-Windows shortcut mapping, Game Input Lock (`⌃⌥G`), dark floating HUD with toggleable corner telemetry (`⌃⌥I` / `⌃⌥H`), unified **High Bandwidth / Low Bandwidth** modes, and opt-in `.rdp` / `rdp://` default handler switching.
 
