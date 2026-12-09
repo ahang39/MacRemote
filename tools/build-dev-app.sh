@@ -207,11 +207,13 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
 "$work/test-port-settings"
 
 xcrun swiftc -O -parse-as-library -swift-version 5 \
+  "$repo/apps/macos/Localization.swift" \
   "$repo/apps/macos/BandwidthModeSettings.swift" \
   "$repo/tests/test_bandwidth_mode_settings.swift" -o "$work/test-bandwidth-mode-settings"
 "$work/test-bandwidth-mode-settings"
 
 xcrun swiftc -O -parse-as-library -swift-version 5 \
+  "$repo/apps/macos/Localization.swift" \
   "$repo/apps/macos/DisplayModels.swift" \
   "$repo/apps/macos/DisplayModeService.swift" \
   "$repo/apps/macos/DisplayModeOperations.swift" \
@@ -224,6 +226,7 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
 "$work/test-display-output-settings"
 
 xcrun swiftc -O -parse-as-library -swift-version 5 \
+  "$repo/apps/macos/Localization.swift" \
   "$repo/apps/macos/ServerController.swift" \
   "$repo/apps/macos/BandwidthModeSettings.swift" \
   "$repo/apps/macos/ListenPortSettings.swift" \
@@ -233,6 +236,7 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
 "$work/test-server-restart-policy"
 
 xcrun swiftc -O -parse-as-library -swift-version 5 \
+  "$repo/apps/macos/Localization.swift" \
   "$repo/apps/macos/BandwidthModeSettings.swift" \
   "$repo/apps/macos/ClientProfileStore.swift" \
   "$repo/tests/test_client_profile_store.swift" \
@@ -240,6 +244,7 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
 "$work/test-client-profile-store"
 
 xcrun swiftc -O -parse-as-library -swift-version 5 \
+  "$repo/apps/macos/Localization.swift" \
   "$repo/apps/macos/BandwidthModeSettings.swift" \
   "$repo/apps/macos/ClientProfileStore.swift" \
   "$repo/apps/macos/DefaultHandlerService.swift" \
@@ -267,6 +272,7 @@ bundle="$work/MacRemote.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp "$repo/apps/macos/Info.plist" "$bundle/Contents/Info.plist"
 cp "$native" "$bundle/Contents/MacOS/macremote-server"
+cp -R "$repo/apps/macos/Resources/"*.lproj "$bundle/Contents/Resources/"
 
 # Include the corresponding project and third-party license texts in the App.
 licenses="$bundle/Contents/Resources/Licenses"
@@ -283,6 +289,8 @@ iconutil --convert icns --output \
   "$bundle/Contents/Resources/MacRemote.icns" "$work/MacRemote.iconset"
 xcrun swiftc -O -parse-as-library -swift-version 5 \
   -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
+  "$repo/apps/macos/Localization.swift" \
+  "$repo/apps/macos/TextEditingMenu.swift" \
   "$repo/apps/macos/MacRemoteApp.swift" \
   "$repo/apps/macos/MacRemoteDelegate.swift" \
   "$repo/apps/macos/MacRemoteMenu.swift" \
@@ -302,6 +310,7 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
   -o "$bundle/Contents/MacOS/MacRemote"
 xcrun swiftc -O -parse-as-library -swift-version 5 \
   -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
+  "$repo/apps/macos/Localization.swift" \
   "$repo/apps/macos/DisplayModels.swift" \
   "$repo/apps/macos/DisplayModeService.swift" \
   "$repo/apps/macos/DisplayOverrideTool.swift" \
@@ -317,11 +326,14 @@ mkdir -p "$client_bundle/Contents/MacOS" "$client_bundle/Contents/Resources/Lice
 cp "$repo/apps/macos/ClientApp/Info.plist" "$client_bundle/Contents/Info.plist"
 cp "$bundle/Contents/Resources/MacRemote.icns" "$client_bundle/Contents/Resources/MacRemote.icns"
 cp "$licenses/"* "$client_bundle/Contents/Resources/Licenses/"
+cp -R "$repo/apps/macos/Resources/"*.lproj "$client_bundle/Contents/Resources/"
 
 xcrun swiftc -O -parse-as-library -swift-version 5 \
   -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
   -import-objc-header "$repo/apps/macos/ClientApp/ClientBridge.h" \
   -I "$repo/src/client" \
+  "$repo/apps/macos/Localization.swift" \
+  "$repo/apps/macos/TextEditingMenu.swift" \
   "$repo/apps/macos/BandwidthModeSettings.swift" \
   "$repo/apps/macos/ClientProfileStore.swift" \
   "$repo/apps/macos/DefaultHandlerService.swift" \

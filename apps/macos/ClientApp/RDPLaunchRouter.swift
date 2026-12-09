@@ -71,7 +71,11 @@ enum RDPLaunchRouter {
             }
         }
 
-        return buildRequest(fields: fields, sourceLabel: "rdp:// link", rdpFilePath: nil)
+        return buildRequest(
+            fields: fields,
+            sourceLabel: L10n.tr("external.source.rdpLink", default: "rdp:// link"),
+            rdpFilePath: nil
+        )
     }
 
     static func parseRDPFile(at url: URL) -> ExternalRDPRequest? {
@@ -180,31 +184,35 @@ struct ExternalLaunchConfirmationView: View {
                     .font(.title2)
                     .foregroundStyle(accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.matchedProfile == nil ? "Confirm External RDP Connection" : "Connect to Saved Host")
+                    Text(model.matchedProfile == nil
+                         ? L10n.tr("external.title.untrusted", default: "Confirm External RDP Connection")
+                         : L10n.tr("external.title.saved", default: "Connect to Saved Host"))
                         .font(.headline)
-                    Text("Source: \(model.request.sourceLabel)")
+                    Text(L10n.tr("external.source", default: "Source: %@", model.request.sourceLabel))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                row("Host", model.request.endpointLabel)
+                row(L10n.tr("external.row.host", default: "Host"), model.request.endpointLabel)
                 if !model.request.gatewayHostname.isEmpty {
-                    row("RD Gateway", model.request.gatewayHostname)
+                    row(L10n.tr("external.row.rdGateway", default: "RD Gateway"), model.request.gatewayHostname)
                 }
-                row("Local drives", model.request.driveRedirectionRequested
-                    ? "Requested by file · Blocked for safety"
-                    : "Disabled")
-                row("Clipboard", model.request.clipboardRedirectionRequested ? "Enabled after confirm" : "Disabled")
+                row(L10n.tr("external.row.localDrives", default: "Local drives"), model.request.driveRedirectionRequested
+                    ? L10n.tr("external.row.drivesBlocked", default: "Requested by file · Blocked for safety")
+                    : L10n.tr("external.row.disabled", default: "Disabled"))
+                row(L10n.tr("external.row.clipboard", default: "Clipboard"), model.request.clipboardRedirectionRequested
+                    ? L10n.tr("external.row.clipboardEnabled", default: "Enabled after confirm")
+                    : L10n.tr("external.row.disabled", default: "Disabled"))
                 if model.request.remoteApplicationMode {
-                    row("RemoteApp", "Requested · Opening full desktop")
+                    row(L10n.tr("external.row.remoteApp", default: "RemoteApp"), L10n.tr("external.row.remoteAppFullDesktop", default: "Requested · Opening full desktop"))
                 }
             }
             .padding(10)
             .background(.quaternary.opacity(0.42), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-            Picker("Account type", selection: $model.accountType) {
+            Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $model.accountType) {
                 ForEach(ClientAccountType.allCases) { type in
                     Text(type.shortLabel).tag(type)
                 }
@@ -214,7 +222,7 @@ struct ExternalLaunchConfirmationView: View {
 
             if model.accountType == .domain {
                 HStack(spacing: 8) {
-                    TextField("Domain (e.g. CORP)", text: $model.domain)
+                    TextField(L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"), text: $model.domain)
                         .textFieldStyle(.roundedBorder)
                     TextField(model.accountType.usernamePlaceholder, text: $model.username)
                         .textFieldStyle(.roundedBorder)
@@ -237,7 +245,7 @@ struct ExternalLaunchConfirmationView: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 4) {
-                Picker("Bandwidth mode", selection: $model.mode) {
+                Picker(L10n.tr("session.bandwidthMode", default: "Bandwidth mode"), selection: $model.mode) {
                     ForEach(BandwidthMode.allCases) { option in
                         Text(option.shortLabel).tag(option)
                     }
@@ -246,21 +254,21 @@ struct ExternalLaunchConfirmationView: View {
                 .labelsHidden()
 
                 Text(model.mode == .high
-                     ? "Ultra-smooth LAN · AVC444v2 · RDPEUDP · HiDPI"
-                     : "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap")
+                     ? L10n.tr("external.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · HiDPI")
+                     : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
-            Toggle("Save host to trusted whitelist", isOn: $model.saveToWhitelist)
+            Toggle(L10n.tr("external.saveWhitelist", default: "Save host to trusted whitelist"), isOn: $model.saveToWhitelist)
                 .toggleStyle(.checkbox)
                 .font(.caption)
 
             HStack {
-                Button("Cancel", action: onCancel)
+                Button(L10n.tr("common.cancel", default: "Cancel"), action: onCancel)
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Connect") {
+                Button(L10n.tr("connect.button", default: "Connect")) {
                     let identity = model.accountType.resolve(
                         domain: model.domain, username: model.username
                     )

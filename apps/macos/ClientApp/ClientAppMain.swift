@@ -167,7 +167,7 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
 
         let hosting = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hosting)
-        win.title = "Confirm RDP Connection"
+        win.title = L10n.tr("client.window.confirmTitle", default: "Confirm RDP Connection")
         win.styleMask = [.titled, .closable]
         win.center()
         win.makeKeyAndOrderFront(nil)
@@ -190,7 +190,7 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
     private func openRDPFile(_ url: URL) {
         guard let preview = ClientEndpointParser.previewRDPFile(at: url) else { return }
         showQuickConnectFallback(
-            prefillHost: preview.port == 3389 ? preview.host : "\(preview.host):\(preview.port)",
+            prefillHost: ClientConnectionProfile.formatEndpoint(host: preview.host, port: preview.port),
             prefillDomain: preview.domain,
             prefillUser: preview.username,
             rdpFilePath: url.path
@@ -213,7 +213,7 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
         }
         let hosting = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hosting)
-        win.title = "MacRemote Client"
+        win.title = L10n.tr("client.window.mainTitle", default: "MacRemote Client")
         win.styleMask = [.titled, .closable, .miniaturizable]
         win.center()
         win.makeKeyAndOrderFront(nil)
@@ -226,20 +226,21 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit MacRemote Client", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: L10n.tr("client.menu.quit", default: "Quit MacRemote Client"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         mainMenu.addItem(appItem)
+        mainMenu.addItem(TextEditingMenu.makeItem())
 
         let windowItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "Window")
+        let windowMenu = NSMenu(title: L10n.tr("client.menu.window", default: "Window"))
         let closeItem = NSMenuItem(
-            title: "Close Session Window",
+            title: L10n.tr("client.menu.closeSession", default: "Close Session Window"),
             action: #selector(NSWindow.performClose(_:)),
             keyEquivalent: "w"
         )
         closeItem.keyEquivalentModifierMask = [.control, .option]
         windowMenu.addItem(closeItem)
-        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "")
+        windowMenu.addItem(withTitle: L10n.tr("client.menu.minimize", default: "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "")
         windowItem.submenu = windowMenu
         mainMenu.addItem(windowItem)
 
@@ -293,13 +294,13 @@ private struct StandaloneQuickConnectView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Connect to Remote Computer")
+            Text(L10n.tr("client.quickConnect.title", default: "Connect to Remote Computer"))
                 .font(.headline)
 
-            TextField("Host or IP[:port]", text: $model.address)
+            TextField(L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"), text: $model.address)
                 .textFieldStyle(.roundedBorder)
 
-            Picker("Account type", selection: $model.accountType) {
+            Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $model.accountType) {
                 ForEach(ClientAccountType.allCases) { type in
                     Text(type.shortLabel).tag(type)
                 }
@@ -309,7 +310,7 @@ private struct StandaloneQuickConnectView: View {
 
             if model.accountType == .domain {
                 HStack(spacing: 8) {
-                    TextField("Domain (e.g. CORP)", text: $model.domain)
+                    TextField(L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"), text: $model.domain)
                         .textFieldStyle(.roundedBorder)
                     TextField(model.accountType.usernamePlaceholder, text: $model.username)
                         .textFieldStyle(.roundedBorder)
@@ -331,7 +332,7 @@ private struct StandaloneQuickConnectView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
-            Picker("Mode", selection: $model.mode) {
+            Picker(L10n.tr("tab.mode", default: "Mode"), selection: $model.mode) {
                 ForEach(BandwidthMode.allCases) { option in
                     Text(option.shortLabel).tag(option)
                 }
@@ -339,8 +340,8 @@ private struct StandaloneQuickConnectView: View {
             .pickerStyle(.segmented)
 
             Text(model.mode == .high
-                 ? "Ultra-smooth LAN · AVC444v2 · RDPEUDP · native HiDPI"
-                 : "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap")
+                 ? L10n.tr("client.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · native HiDPI")
+                 : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -352,7 +353,7 @@ private struct StandaloneQuickConnectView: View {
 
             HStack {
                 Spacer()
-                Button("Connect") { connect() }
+                Button(L10n.tr("connect.button", default: "Connect")) { connect() }
                     .buttonStyle(.borderedProminent)
                     .tint(accent)
                     .keyboardShortcut(.defaultAction)
@@ -364,7 +365,7 @@ private struct StandaloneQuickConnectView: View {
 
     private func connect() {
         guard let parsed = ClientEndpointParser.parseAddress(model.address) else {
-            model.errorText = "Enter a valid host or IP[:port]."
+            model.errorText = L10n.tr("connect.error.invalidAddress", default: "Enter a valid host or IP[:port].")
             return
         }
         let identity = model.accountType.resolve(domain: model.domain, username: model.username)

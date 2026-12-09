@@ -29,7 +29,8 @@ enum DisplayModeOperations {
         let output = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            let details = String(data: output, encoding: .utf8) ?? "Unknown error"
+            let details = String(data: output, encoding: .utf8)
+                ?? L10n.tr("common.unknownError", default: "Unknown error")
             throw NSError(
                 domain: "MacRemote.DisplayModeOperations",
                 code: Int(process.terminationStatus),

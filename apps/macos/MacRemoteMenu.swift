@@ -11,8 +11,8 @@ enum PopoverTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .share: "Share this Mac"
-        case .connect: "Connect"
+        case .share: L10n.tr("tab.share", default: "Share this Mac")
+        case .connect: L10n.tr("tab.connect", default: "Connect")
         }
     }
 }
@@ -45,14 +45,16 @@ struct MacRemoteMenu: View {
     }
 
     private var displayActionLabel: String {
-        if display.isActivating { return "Creating HiDPI mode…" }
+        if display.isActivating { return L10n.tr("display.action.creating", default: "Creating HiDPI mode…") }
         switch displayAction {
-        case .install: return "Create \(draftMode?.label ?? "selected") HiDPI…"
-        case .restartRequired: return "Restart Mac to load HiDPI"
-        case .unsupported: return "HiDPI unavailable"
-        case .protectedDisplay: return "Use an existing display mode"
-        case .applied: return "Applied"
-        case .apply, .invalid: return "Apply"
+        case .install:
+            let modeLabel = draftMode?.label ?? L10n.tr("display.action.selectedFallback", default: "selected")
+            return L10n.tr("display.action.create", default: "Create %@ HiDPI…", modeLabel)
+        case .restartRequired: return L10n.tr("display.action.restartRequired", default: "Restart Mac to load HiDPI")
+        case .unsupported: return L10n.tr("display.action.unavailable", default: "HiDPI unavailable")
+        case .protectedDisplay: return L10n.tr("display.action.protected", default: "Use an existing display mode")
+        case .applied: return L10n.tr("display.action.applied", default: "Applied")
+        case .apply, .invalid: return L10n.tr("display.action.apply", default: "Apply")
         }
     }
 
@@ -103,7 +105,7 @@ struct MacRemoteMenu: View {
 
             Spacer(minLength: 8)
 
-            Toggle("RDP server", isOn: Binding(
+            Toggle(L10n.tr("header.rdpServer", default: "RDP server"), isOn: Binding(
                 get: { controller.wantsServer },
                 set: { enabled in
                     if enabled { controller.start() } else { controller.stop() }
@@ -112,8 +114,10 @@ struct MacRemoteMenu: View {
             .toggleStyle(.switch)
             .labelsHidden()
             .tint(accent)
-            .accessibilityLabel("RDP server")
-            .accessibilityValue(controller.isRunning ? "Running" : "Stopped")
+            .accessibilityLabel(L10n.tr("header.rdpServer", default: "RDP server"))
+            .accessibilityValue(controller.isRunning
+                                ? L10n.tr("header.running", default: "Running")
+                                : L10n.tr("header.stopped", default: "Stopped"))
         }
     }
 
@@ -123,11 +127,11 @@ struct MacRemoteMenu: View {
                 Image(systemName: "exclamationmark.shield.fill")
                     .foregroundStyle(accent)
                     .accessibilityHidden(true)
-                Text("Screen Recording permission required")
+                Text(L10n.tr("permission.banner.title", default: "Screen Recording permission required"))
                     .font(.caption)
                     .foregroundStyle(.primary)
                 Spacer(minLength: 4)
-                Button("Enable") { controller.requestScreenCapturePermission() }
+                Button(L10n.tr("permission.banner.enable", default: "Enable")) { controller.requestScreenCapturePermission() }
                     .buttonStyle(.borderedProminent)
                     .tint(accent)
                     .controlSize(.small)
@@ -140,12 +144,12 @@ struct MacRemoteMenu: View {
 
     private var telemetrySummary: String? {
         guard remote.selection != nil else { return nil }
-        guard let session = remote.session else { return "Connecting…" }
+        guard let session = remote.session else { return L10n.tr("telemetry.connecting", default: "Connecting…") }
         if session.codec == nil {
-            return "Waiting for frame…"
+            return L10n.tr("telemetry.waitingFrame", default: "Waiting for frame…")
         }
         if session.totalBytesPerSec == 0 && session.fps == 0 {
-            return "Idle · 0 KB/s"
+            return L10n.tr("telemetry.idle", default: "Idle · 0 KB/s")
         }
         var parts = [session.formattedRate, "\(session.fps) fps"]
         if let rtt = session.ackRttMs {
@@ -169,8 +173,11 @@ struct MacRemoteMenu: View {
                           (controller.isRunning ? accent.opacity(0.7) : Color.secondary.opacity(0.4)))
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
-                Text(connected ? "Connected" :
-                     (controller.isRunning ? "Waiting for client" : "Server stopped"))
+                Text(connected
+                     ? L10n.tr("session.connected", default: "Connected")
+                     : (controller.isRunning
+                        ? L10n.tr("session.waitingClient", default: "Waiting for client")
+                        : L10n.tr("session.serverStopped", default: "Server stopped")))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(connected ? .primary : .secondary)
                 Spacer(minLength: 6)
@@ -179,12 +186,12 @@ struct MacRemoteMenu: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .help("Server outbound payload (video + audio), sent FPS, and RDPGFX frame-ACK RTT.")
+                        .help(L10n.tr("telemetry.help", default: "Server outbound payload (video + audio), sent FPS, and RDPGFX frame-ACK RTT."))
                 }
             }
 
             VStack(alignment: .leading, spacing: 5) {
-                Picker("Bandwidth mode", selection: Binding(
+                Picker(L10n.tr("session.bandwidthMode", default: "Bandwidth mode"), selection: Binding(
                     get: { mode },
                     set: { next in
                         if let selection {
@@ -202,14 +209,17 @@ struct MacRemoteMenu: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .accessibilityLabel("Bandwidth mode")
+                .accessibilityLabel(L10n.tr("session.bandwidthMode", default: "Bandwidth mode"))
 
                 if let session, session.isLegacyColorDepth {
-                    Text("16-bit client · Reconnect with 32-bit color for H.264.")
+                    Text(L10n.tr("session.legacyColorDepth", default: "16-bit client · Reconnect with 32-bit color for H.264."))
                         .font(.caption2)
                         .foregroundStyle(accent)
                 } else {
-                    Text("\(mode.summary) · \(connected ? "This device" : "Default for new devices")")
+                    let scope = connected
+                        ? L10n.tr("session.scope.thisDevice", default: "This device")
+                        : L10n.tr("session.scope.defaultNew", default: "Default for new devices")
+                    Text("\(mode.summary) · \(scope)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -230,7 +240,9 @@ struct MacRemoteMenu: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(connected ? accent : .secondary)
-                .accessibilityLabel(muted ? "Unmute remote audio" : "Mute remote audio")
+                .accessibilityLabel(muted
+                                    ? L10n.tr("session.audio.unmute", default: "Unmute remote audio")
+                                    : L10n.tr("session.audio.mute", default: "Mute remote audio"))
 
                 Slider(
                     value: Binding(
@@ -246,8 +258,10 @@ struct MacRemoteMenu: View {
                     in: 0...100
                 )
                 .tint(accent)
-                .accessibilityLabel("Remote volume")
-                .accessibilityValue(muted ? "\(volume) percent, muted" : "\(volume) percent")
+                .accessibilityLabel(L10n.tr("session.audio.volume", default: "Remote volume"))
+                .accessibilityValue(muted
+                                    ? L10n.tr("session.audio.volumeMuted", default: "%d percent, muted", volume)
+                                    : L10n.tr("session.audio.volumePercent", default: "%d percent", volume))
 
                 Text("\(volume)%")
                     .font(.caption.monospacedDigit())
@@ -269,19 +283,19 @@ struct MacRemoteMenu: View {
     private var displayCard: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("Display")
+                Text(L10n.tr("display.sectionTitle", default: "Display"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if let actual = display.actualMode {
-                    Text("Mac \(actual.label)")
+                    Text(L10n.tr("display.macCurrent", default: "Mac %@", actual.label))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.tertiary)
                 }
             }
 
             HStack(spacing: 8) {
-                Label("Output", systemImage: "display")
+                Label(L10n.tr("display.output", default: "Output"), systemImage: "display")
                 Spacer(minLength: 4)
                 ResolutionInputRow(
                     widthText: $display.draftWidthText,
@@ -296,9 +310,9 @@ struct MacRemoteMenu: View {
             .font(.callout)
 
             HStack(spacing: 8) {
-                Label("UI scale", systemImage: "textformat.size")
+                Label(L10n.tr("display.uiScale", default: "UI scale"), systemImage: "textformat.size")
                 Spacer(minLength: 4)
-                Picker("Mac UI scale", selection: $display.draftScaleStep) {
+                Picker(L10n.tr("display.macUIScale", default: "Mac UI scale"), selection: $display.draftScaleStep) {
                     ForEach(DisplayScalePlan.percentages.indices, id: \.self) { step in
                         let choice = display.resolvedScale(output: previewScaleOutput, step: step)
                         Text("\(DisplayScalePlan.percentages[step])% · \(choice?.selected.label ?? "—")")
@@ -309,13 +323,13 @@ struct MacRemoteMenu: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(width: 164)
-                .accessibilityLabel("Mac interface scale")
-                .help("Non-linear scale levels. Existing close-enough HiDPI modes are preferred.")
+                .accessibilityLabel(L10n.tr("display.macInterfaceScale", default: "Mac interface scale"))
+                .help(L10n.tr("display.scaleHelp", default: "Non-linear scale levels. Existing close-enough HiDPI modes are preferred."))
             }
             .font(.callout)
 
             if let matched = draftMatch, matched.isReused {
-                Text("Reusing \(matched.selected.label) HiDPI (\(String(format: "%.1f", matched.actualPercent))%)")
+                Text(L10n.tr("display.reusingHiDPI", default: "Reusing %@ HiDPI (%.1f%%)", matched.selected.label, matched.actualPercent))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -353,19 +367,21 @@ struct MacRemoteMenu: View {
 
             switch displayAction {
             case .restartRequired:
-                Text("HiDPI \(draftMode?.label ?? "mode") created · restart Mac to load, then apply.")
+                let modeLabel = draftMode?.label ?? L10n.tr("display.hint.modeFallback", default: "mode")
+                Text(L10n.tr("display.hint.restartRequired", default: "HiDPI %@ created · restart Mac to load, then apply.", modeLabel))
                     .font(.caption2)
                     .foregroundStyle(accent)
             case .unsupported:
-                Text("macOS did not load \(draftMode?.label ?? "this") HiDPI mode. Choose another scale.")
+                let modeLabel = draftMode?.label ?? L10n.tr("display.hint.thisFallback", default: "this")
+                Text(L10n.tr("display.hint.unsupported", default: "macOS did not load %@ HiDPI mode. Choose another scale.", modeLabel))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             case .protectedDisplay:
-                Text("Custom HiDPI modes are disabled on built-in and virtual displays to protect native display settings. Choose an available scale.")
+                Text(L10n.tr("display.hint.protected", default: "Custom HiDPI modes are disabled on built-in and virtual displays to protect native display settings. Choose an available scale."))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             case .install:
-                Text("Requires one-time administrator authorization.")
+                Text(L10n.tr("display.hint.installAdmin", default: "Requires one-time administrator authorization."))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             case .apply, .applied, .invalid:
@@ -378,27 +394,29 @@ struct MacRemoteMenu: View {
         DisclosureGroup(isExpanded: $remote.serverDetailsExpanded) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label("Listen port", systemImage: "network")
+                    Label(L10n.tr("server.listenPort", default: "Listen port"), systemImage: "network")
                     Spacer()
-                    TextField("Port", text: $controller.port)
+                    TextField(L10n.tr("server.portPlaceholder", default: "Port"), text: $controller.port)
                         .frame(width: 70)
                         .multilineTextAlignment(.trailing)
                         .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("RDP listen port")
-                        .accessibilityHint("Stop the server before changing the TCP port")
+                        .accessibilityLabel(L10n.tr("server.portA11y", default: "RDP listen port"))
+                        .accessibilityHint(L10n.tr("server.portHint", default: "Stop the server before changing the TCP port"))
                         .disabled(controller.wantsServer)
                 }
                 HStack {
-                    Label("Authentication", systemImage: "lock")
+                    Label(L10n.tr("server.authentication", default: "Authentication"), systemImage: "lock")
                     Spacer()
-                    Text("TLS + Mac password")
+                    Text(L10n.tr("server.authValue", default: "TLS + Mac password"))
                         .foregroundStyle(.secondary)
                 }
                 HStack {
-                    Label("Screen recording", systemImage: "record.circle")
+                    Label(L10n.tr("server.screenRecording", default: "Screen recording"), systemImage: "record.circle")
                     Spacer()
-                    Text(controller.screenCaptureGranted.map { $0 ? "Granted" : "Needed" }
-                         ?? "Unavailable")
+                    Text(controller.screenCaptureGranted.map {
+                        $0 ? L10n.tr("server.permission.granted", default: "Granted")
+                           : L10n.tr("server.permission.needed", default: "Needed")
+                    } ?? L10n.tr("server.permission.unavailable", default: "Unavailable"))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -406,7 +424,7 @@ struct MacRemoteMenu: View {
             .padding(.top, 6)
         } label: {
             HStack {
-                Text("Server settings")
+                Text(L10n.tr("server.settingsTitle", default: "Server settings"))
                     .font(.caption.weight(.medium))
                 Spacer()
                 Text("TCP \(controller.port) · TLS + PAM")
@@ -417,35 +435,45 @@ struct MacRemoteMenu: View {
     }
 
     private var tabPicker: some View {
-        Picker("Mode", selection: $clientUI.selectedTab) {
+        Picker(L10n.tr("tab.mode", default: "Mode"), selection: $clientUI.selectedTab) {
             ForEach(PopoverTab.allCases) { tab in
                 Text(tab.title).tag(tab)
             }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .accessibilityLabel("MacRemote section")
+        .accessibilityLabel(L10n.tr("tab.sectionA11y", default: "MacRemote section"))
     }
 
     private var quickConnectCard: some View {
         DisclosureGroup(isExpanded: $clientUI.quickConnectExpanded) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 6) {
-                    TextField("Host or IP[:port]", text: $clientUI.address)
+                    TextField(L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"), text: $clientUI.address)
                         .textFieldStyle(.roundedBorder)
                         .font(.callout)
                         .onSubmit { clientUI.connectQuick() }
 
-                    Button {
-                        clientUI.pickRDPFile()
-                    } label: {
-                        Image(systemName: "doc.badge.plus")
+                    if clientUI.editingProfileID == nil {
+                        Button {
+                            clientUI.pickRDPFile()
+                        } label: {
+                            Image(systemName: "doc.badge.plus")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+                        .help(L10n.tr("connect.importRDPHelp", default: "Import host and username from a .rdp file"))
+                    } else {
+                        Button(L10n.tr("common.cancel", default: "Cancel")) {
+                            clientUI.cancelEditing()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .help("Import host and username from a .rdp file")
 
-                    Button("Connect") {
+                    Button(clientUI.editingProfileID == nil
+                           ? L10n.tr("connect.button", default: "Connect")
+                           : L10n.tr("connect.save", default: "Save")) {
                         clientUI.connectQuick()
                     }
                     .buttonStyle(.borderedProminent)
@@ -455,14 +483,14 @@ struct MacRemoteMenu: View {
                 }
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Picker("Client bandwidth mode", selection: $clientUI.bandwidthMode) {
+                    Picker(L10n.tr("connect.clientBandwidthMode", default: "Client bandwidth mode"), selection: $clientUI.bandwidthMode) {
                         ForEach(BandwidthMode.allCases) { option in
                             Text(option.shortLabel).tag(option)
                         }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .accessibilityLabel("Client bandwidth mode")
+                    .accessibilityLabel(L10n.tr("connect.clientBandwidthMode", default: "Client bandwidth mode"))
 
                     Text(clientUI.bandwidthMode.clientSummary)
                         .font(.caption2)
@@ -472,7 +500,7 @@ struct MacRemoteMenu: View {
 
                 DisclosureGroup(isExpanded: $clientUI.credentialsExpanded) {
                     VStack(alignment: .leading, spacing: 7) {
-                        Picker("Account type", selection: $clientUI.accountType) {
+                        Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $clientUI.accountType) {
                             ForEach(ClientAccountType.allCases) { type in
                                 Text(type.shortLabel).tag(type)
                             }
@@ -480,11 +508,11 @@ struct MacRemoteMenu: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .controlSize(.small)
-                        .accessibilityLabel("Account type")
+                        .accessibilityLabel(L10n.tr("connect.accountType", default: "Account type"))
 
                         if clientUI.accountType == .domain {
                             HStack(spacing: 6) {
-                                TextField("Domain (e.g. CORP)", text: $clientUI.domain)
+                                TextField(L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"), text: $clientUI.domain)
                                     .textFieldStyle(.roundedBorder)
                                 TextField(clientUI.accountType.usernamePlaceholder, text: $clientUI.username)
                                     .textFieldStyle(.roundedBorder)
@@ -503,24 +531,28 @@ struct MacRemoteMenu: View {
                             .textFieldStyle(.roundedBorder)
                             .onSubmit { clientUI.connectQuick() }
 
-                        Text(clientUI.accountType.helperHint)
+                        Text(clientUI.editingProfileID == nil
+                             ? clientUI.accountType.helperHint
+                             : L10n.tr("connect.editPasswordHint", default: "Leave password empty to keep it for the same host and account. Changing either clears the saved password."))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
                         HStack(spacing: 6) {
-                            TextField("Nickname (optional)", text: $clientUI.profileName)
+                            TextField(L10n.tr("connect.nicknamePlaceholder", default: "Nickname (optional)"), text: $clientUI.profileName)
                                 .textFieldStyle(.roundedBorder)
-                            Toggle("Save", isOn: $clientUI.saveProfile)
-                                .toggleStyle(.checkbox)
-                                .controlSize(.small)
+                            if clientUI.editingProfileID == nil {
+                                Toggle(L10n.tr("connect.save", default: "Save"), isOn: $clientUI.saveProfile)
+                                    .toggleStyle(.checkbox)
+                                    .controlSize(.small)
+                            }
                         }
                     }
                     .font(.callout)
                     .padding(.top, 4)
                 } label: {
                     HStack {
-                        Text("Credentials")
+                        Text(L10n.tr("connect.credentials", default: "Credentials"))
                             .font(.caption.weight(.medium))
                         Spacer()
                         if let rdpPath = clientUI.rdpFilePath {
@@ -540,16 +572,21 @@ struct MacRemoteMenu: View {
             .padding(.top, 8)
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "plus.circle.fill")
+                Image(systemName: clientUI.editingProfileID == nil ? "plus.circle.fill" : "pencil.circle.fill")
                     .font(.caption)
                     .foregroundStyle(accent)
-                Text("New connection")
+                Text(clientUI.editingProfile.map {
+                    L10n.tr("connect.editingComputer", default: "Editing %@", $0.displayTitle)
+                } ?? L10n.tr("connect.newConnection", default: "New connection"))
                     .font(.caption.weight(.medium))
+                    .lineLimit(1)
                 Spacer()
                 if !clientUI.quickConnectExpanded {
-                    Text("Host or drop .rdp")
+                    Text(clientUI.editingProfileID == nil
+                         ? L10n.tr("connect.hostOrDropRDP", default: "Host or drop .rdp")
+                         : L10n.tr("connect.unsavedEdit", default: "Unsaved edit"))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(clientUI.editingProfileID == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent))
                 }
             }
         }
@@ -557,8 +594,11 @@ struct MacRemoteMenu: View {
         .background(.quaternary.opacity(0.42), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(clientUI.isDropTargeted ? accent : .primary.opacity(0.06),
-                              lineWidth: clientUI.isDropTargeted ? 1.5 : 0.5)
+                .strokeBorder(
+                    clientUI.isDropTargeted ? accent
+                        : (clientUI.editingProfileID != nil ? accent.opacity(0.6) : .primary.opacity(0.06)),
+                    lineWidth: clientUI.isDropTargeted ? 1.5 : (clientUI.editingProfileID != nil ? 1.2 : 0.5)
+                )
         )
         .onDrop(of: [UTType.fileURL], isTargeted: $clientUI.isDropTargeted) { providers in
             clientUI.handleDrop(providers: providers)
@@ -568,16 +608,25 @@ struct MacRemoteMenu: View {
     @ViewBuilder private var savedDevicesCard: some View {
         if !clientUI.profiles.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
-                Text("Saved computers")
+                Text(L10n.tr("connect.savedComputers", default: "Saved computers"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
 
                 ForEach(clientUI.profiles) { profile in
+                    let isEditingThis = clientUI.editingProfileID == profile.id
+                    let isPendingDelete = clientUI.pendingDeleteProfileID == profile.id
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(profile.displayTitle)
-                                .font(.callout.weight(.medium))
-                                .lineLimit(1)
+                            HStack(spacing: 4) {
+                                if isEditingThis {
+                                    Circle()
+                                        .fill(accent)
+                                        .frame(width: 6, height: 6)
+                                }
+                                Text(profile.displayTitle)
+                                    .font(.callout.weight(.medium))
+                                    .lineLimit(1)
+                            }
                             Text(profile.username.isEmpty
                                  ? profile.endpointLabel
                                  : "\(profile.endpointLabel) · \(profile.username)")
@@ -588,36 +637,71 @@ struct MacRemoteMenu: View {
 
                         Spacer(minLength: 4)
 
-                        Button {
-                            clientUI.toggleProfileMode(profile)
-                        } label: {
-                            Text(profile.bandwidthMode.compactLabel)
-                                .font(.caption2.weight(.medium))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                        .help("Toggle between High Bandwidth and Low Bandwidth for this computer")
+                        if isPendingDelete {
+                            Button(L10n.tr("common.cancel", default: "Cancel")) {
+                                clientUI.clearPendingDelete()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
 
-                        Button {
-                            clientUI.connectSaved(profile)
-                        } label: {
-                            Image(systemName: "play.fill")
-                                .font(.caption)
+                            Button(L10n.tr("common.delete", default: "Delete"), role: .destructive) {
+                                clientUI.deleteProfile(profile)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
+                            .controlSize(.mini)
+                        } else {
+                            Button {
+                                clientUI.toggleProfileMode(profile)
+                            } label: {
+                                Text(profile.bandwidthMode.compactLabel)
+                                    .font(.caption2.weight(.medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .help(L10n.tr("connect.toggleBandwidthHelp", default: "Toggle between High Bandwidth and Low Bandwidth for this computer"))
+
+                            Button {
+                                clientUI.connectSaved(profile)
+                            } label: {
+                                Image(systemName: "play.fill")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(accent)
+                            .controlSize(.small)
+                            .accessibilityLabel(L10n.tr("connect.connectTo", default: "Connect to %@", profile.displayTitle))
+
+                            Menu {
+                                Button(L10n.tr("connect.editQuickConnect", default: "Edit in Quick Connect")) {
+                                    clientUI.loadIntoQuickConnect(profile)
+                                }
+                                Divider()
+                                Button(L10n.tr("common.delete", default: "Delete"), role: .destructive) {
+                                    clientUI.requestDelete(profile)
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.callout)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                            .help(L10n.tr("connect.manage", default: "Manage computer"))
+                            .accessibilityLabel(L10n.tr("connect.manage", default: "Manage computer"))
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(accent)
-                        .controlSize(.small)
-                        .accessibilityLabel("Connect to \(profile.displayTitle)")
                     }
                     .contextMenu {
-                        Button("Connect") { clientUI.connectSaved(profile) }
-                        Button("Edit in Quick Connect") { clientUI.loadIntoQuickConnect(profile) }
+                        Button(L10n.tr("connect.button", default: "Connect")) { clientUI.connectSaved(profile) }
+                        Button(L10n.tr("connect.editQuickConnect", default: "Edit in Quick Connect")) { clientUI.loadIntoQuickConnect(profile) }
                         Divider()
-                        Button(profile.bandwidthMode == .high ? "Switch to Low Bandwidth" : "Switch to High Bandwidth") {
+                        Button(profile.bandwidthMode == .high
+                               ? L10n.tr("connect.switchToLow", default: "Switch to Low Bandwidth")
+                               : L10n.tr("connect.switchToHigh", default: "Switch to High Bandwidth")) {
                             clientUI.toggleProfileMode(profile)
                         }
                         Divider()
-                        Button("Delete", role: .destructive) { clientUI.deleteProfile(profile) }
+                        Button(L10n.tr("common.delete", default: "Delete"), role: .destructive) { clientUI.requestDelete(profile) }
                     }
                 }
             }
@@ -641,7 +725,7 @@ struct MacRemoteMenu: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("Default RDP app")
+                Text(L10n.tr("handler.title", default: "Default RDP app"))
                     .font(.caption.weight(.medium))
                 Text(clientUI.handlerSnapshot.summaryLabel)
                     .font(.caption2)
@@ -651,7 +735,7 @@ struct MacRemoteMenu: View {
 
             Spacer(minLength: 4)
 
-            Toggle("Default RDP app", isOn: Binding(
+            Toggle(L10n.tr("handler.title", default: "Default RDP app"), isOn: Binding(
                 get: { takenOver },
                 set: { enabled in
                     if enabled {
@@ -668,9 +752,9 @@ struct MacRemoteMenu: View {
             .disabled(clientUI.isUpdatingHandler || (takenOver && !canRestore))
             .help(takenOver
                   ? (canRestore
-                     ? "Turn off to restore Windows App for .rdp files and rdp:// links."
-                     : "MacRemote is the default app for .rdp files and rdp:// links.")
-                  : "Turn on to open .rdp files and rdp:// links with MacRemote.")
+                     ? L10n.tr("handler.help.restoreWindows", default: "Turn off to restore Windows App for .rdp files and rdp:// links.")
+                     : L10n.tr("handler.help.isDefault", default: "MacRemote is the default app for .rdp files and rdp:// links."))
+                  : L10n.tr("handler.help.takeOver", default: "Turn on to open .rdp files and rdp:// links with MacRemote."))
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
@@ -724,13 +808,13 @@ struct MacRemoteMenu: View {
             Divider()
 
             HStack {
-                Button("Refresh") {
+                Button(L10n.tr("common.refresh", default: "Refresh")) {
                     controller.refresh()
                     display.refreshDisplayState()
                     clientUI.reloadProfiles()
                 }
                 Spacer()
-                Button("Quit") {
+                Button(L10n.tr("common.quit", default: "Quit")) {
                     controller.stop()
                     NSApplication.shared.terminate(nil)
                 }
@@ -762,7 +846,7 @@ struct MacRemoteMenu: View {
 }
 
 @MainActor
-private final class ClientConnectViewModel: ObservableObject {
+final class ClientConnectViewModel: ObservableObject {
     static let shared = ClientConnectViewModel()
 
     @Published var selectedTab: PopoverTab = .share
@@ -773,7 +857,9 @@ private final class ClientConnectViewModel: ObservableObject {
     @Published var password = ""
     @Published var profileName = ""
     @Published var bandwidthMode: BandwidthMode = .high
-    @Published var saveProfile = true
+    @Published var saveProfile = false
+    @Published private(set) var editingProfileID: UUID?
+    @Published private(set) var pendingDeleteProfileID: UUID?
     @Published var quickConnectExpanded = false
     @Published var credentialsExpanded = true
     @Published var rdpFilePath: String?
@@ -784,9 +870,15 @@ private final class ClientConnectViewModel: ObservableObject {
     @Published private(set) var profiles: [ClientConnectionProfile] = []
     @Published private(set) var handlerSnapshot: DefaultHandlerSnapshot = DefaultHandlerService.inspect()
 
-    private let store = ClientProfileStore()
+    var editingProfile: ClientConnectionProfile? {
+        guard let editingProfileID else { return nil }
+        return profiles.first { $0.id == editingProfileID }
+    }
 
-    private init() {
+    private let store: ClientProfileStore
+
+    init(store: ClientProfileStore = ClientProfileStore()) {
+        self.store = store
         let loaded = store.loadProfiles()
         profiles = loaded
         quickConnectExpanded = loaded.isEmpty
@@ -808,7 +900,7 @@ private final class ClientConnectViewModel: ObservableObject {
             Task { @MainActor in
                 self?.isUpdatingHandler = false
                 if let error {
-                    self?.errorText = "Could not set default handler: \(error.localizedDescription)"
+                    self?.errorText = L10n.tr("handler.error.setFailed", default: "Could not set default handler: %@", error.localizedDescription)
                 }
                 self?.handlerSnapshot = DefaultHandlerService.inspect()
             }
@@ -822,7 +914,7 @@ private final class ClientConnectViewModel: ObservableObject {
             Task { @MainActor in
                 self?.isUpdatingHandler = false
                 if let error {
-                    self?.errorText = "Could not restore Windows App: \(error.localizedDescription)"
+                    self?.errorText = L10n.tr("handler.error.restoreFailed", default: "Could not restore Windows App: %@", error.localizedDescription)
                 }
                 self?.handlerSnapshot = DefaultHandlerService.inspect()
             }
@@ -862,10 +954,12 @@ private final class ClientConnectViewModel: ObservableObject {
 
     func importRDPFile(at url: URL) {
         guard let preview = ClientEndpointParser.previewRDPFile(at: url) else {
-            errorText = "Could not read a valid host address from \(url.lastPathComponent)."
+            errorText = L10n.tr("connect.error.invalidRDPFile", default: "Could not read a valid host address from %@.", url.lastPathComponent)
             return
         }
-        address = preview.port == 3389 ? preview.host : "\(preview.host):\(preview.port)"
+        // A valid import starts a new connection; never carry credentials or save intent across hosts.
+        cancelEditing()
+        address = ClientConnectionProfile.formatEndpoint(host: preview.host, port: preview.port)
         domain = preview.domain
         username = preview.username
         accountType = ClientAccountType.infer(domain: preview.domain, username: preview.username)
@@ -876,22 +970,24 @@ private final class ClientConnectViewModel: ObservableObject {
     }
 
     func connectQuick() {
+        if editingProfileID != nil {
+            saveEditedProfile()
+            return
+        }
         errorText = nil
         guard let parsed = ClientEndpointParser.parseAddress(address) else {
-            errorText = "Enter a valid host or IP[:port]."
+            errorText = L10n.tr("connect.error.invalidAddress", default: "Enter a valid host or IP[:port].")
             return
         }
         let identity = accountType.resolve(domain: domain, username: username)
-        let existing = profiles.first(where: {
-            $0.host.caseInsensitiveCompare(parsed.host) == .orderedSame &&
-            $0.port == parsed.port &&
-            $0.username.caseInsensitiveCompare(identity.user) == .orderedSame
-        })
+        let existing = profiles.first {
+            $0.matchesIdentity(host: parsed.host, port: parsed.port,
+                               domain: identity.domain, username: identity.user)
+        }
+        let name = profileName.trimmingCharacters(in: .whitespacesAndNewlines)
         let profile = ClientConnectionProfile(
             id: existing?.id ?? UUID(),
-            name: profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? (existing?.name ?? "")
-                : profileName.trimmingCharacters(in: .whitespacesAndNewlines),
+            name: name.isEmpty ? (existing?.name ?? "") : name,
             host: parsed.host,
             port: parsed.port,
             domain: identity.domain,
@@ -907,19 +1003,82 @@ private final class ClientConnectViewModel: ObservableObject {
                 if !password.isEmpty {
                     store.savePassword(password, for: profile.id)
                 }
+                saveProfile = false
                 quickConnectExpanded = false
             } catch {
-                errorText = "Could not save computer: \(error.localizedDescription)"
+                errorText = L10n.tr("connect.error.saveFailed", default: "Could not save computer: %@", error.localizedDescription)
+                return
             }
         }
         let effectivePassword = password.isEmpty
             ? (store.loadPassword(for: profile.id) ?? "")
             : password
+        // The handoff owns the password now; don't leave it in the next quick connection.
+        password = ""
         launch(ClientLaunchPayload(profile: profile, password: effectivePassword))
+    }
+
+    private func saveEditedProfile() {
+        errorText = nil
+        let existingProfiles = store.loadProfiles()
+        guard let id = editingProfileID,
+              let original = existingProfiles.first(where: { $0.id == id }) else {
+            cancelEditing()
+            reloadProfiles()
+            return
+        }
+        guard let parsed = ClientEndpointParser.parseAddress(address) else {
+            errorText = L10n.tr("connect.error.invalidAddress", default: "Enter a valid host or IP[:port].")
+            return
+        }
+        let identity = accountType.resolve(domain: domain, username: username)
+        if existingProfiles.contains(where: {
+            $0.id != id && $0.matchesIdentity(host: parsed.host, port: parsed.port,
+                                              domain: identity.domain, username: identity.user)
+        }) {
+            errorText = L10n.tr("connect.error.duplicateProfile",
+                                default: "Another saved computer already uses this host and account.")
+            return
+        }
+        let updated = original.revised(
+            name: profileName.trimmingCharacters(in: .whitespacesAndNewlines),
+            host: parsed.host, port: parsed.port, domain: identity.domain,
+            username: identity.user, bandwidthMode: bandwidthMode, rdpFilePath: rdpFilePath
+        )
+        do {
+            profiles = try store.upsert(updated)
+            if !password.isEmpty {
+                store.savePassword(password, for: id)
+            } else if !original.matchesIdentity(host: updated.host, port: updated.port,
+                                                domain: updated.domain, username: updated.username) {
+                store.deletePassword(for: id)
+            }
+            cancelEditing()
+        } catch {
+            errorText = L10n.tr("connect.error.saveFailed", default: "Could not save computer: %@", error.localizedDescription)
+        }
+    }
+
+    func cancelEditing() {
+        editingProfileID = nil
+        pendingDeleteProfileID = nil
+        address = ""
+        domain = ""
+        username = ""
+        password = ""
+        profileName = ""
+        accountType = .microsoft
+        bandwidthMode = .high
+        rdpFilePath = nil
+        saveProfile = false
+        quickConnectExpanded = profiles.isEmpty
+        credentialsExpanded = true
+        errorText = nil
     }
 
     func connectSaved(_ profile: ClientConnectionProfile) {
         errorText = nil
+        pendingDeleteProfileID = nil
         var updated = profile
         updated.lastUsedAt = Date()
         if let refreshed = try? store.upsert(updated) {
@@ -930,6 +1089,9 @@ private final class ClientConnectViewModel: ObservableObject {
     }
 
     func loadIntoQuickConnect(_ profile: ClientConnectionProfile) {
+        editingProfileID = profile.id
+        pendingDeleteProfileID = nil
+        saveProfile = false
         address = profile.endpointLabel
         domain = profile.domain
         username = profile.username
@@ -937,7 +1099,7 @@ private final class ClientConnectViewModel: ObservableObject {
         profileName = profile.name
         bandwidthMode = profile.bandwidthMode
         rdpFilePath = profile.rdpFilePath
-        password = store.loadPassword(for: profile.id) ?? ""
+        password = ""
         quickConnectExpanded = true
         credentialsExpanded = true
         errorText = nil
@@ -949,15 +1111,25 @@ private final class ClientConnectViewModel: ObservableObject {
             try store.updateBandwidthMode(next, for: profile.id)
             profiles = store.loadProfiles()
         } catch {
-            errorText = "Could not update mode: \(error.localizedDescription)"
+            errorText = L10n.tr("connect.error.updateModeFailed", default: "Could not update mode: %@", error.localizedDescription)
         }
     }
 
+    func requestDelete(_ profile: ClientConnectionProfile) {
+        pendingDeleteProfileID = profile.id
+    }
+
+    func clearPendingDelete() {
+        pendingDeleteProfileID = nil
+    }
+
     func deleteProfile(_ profile: ClientConnectionProfile) {
+        pendingDeleteProfileID = nil
         do {
             profiles = try store.delete(id: profile.id)
+            if editingProfileID == profile.id { cancelEditing() }
         } catch {
-            errorText = "Could not delete computer: \(error.localizedDescription)"
+            errorText = L10n.tr("connect.error.deleteFailed", default: "Could not delete computer: %@", error.localizedDescription)
         }
     }
 
@@ -1009,7 +1181,7 @@ private final class RemoteClientSettings: ObservableObject {
                 return false
             }
         } catch {
-            errorText = "Could not save remote setting: \(error.localizedDescription)"
+            errorText = L10n.tr("remote.error.saveSettingFailed", default: "Could not save remote setting: %@", error.localizedDescription)
             refresh(serverPID: serverPID, defaultMode: defaultMode)
             return false
         }

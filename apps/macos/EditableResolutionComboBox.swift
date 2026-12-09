@@ -13,13 +13,13 @@ struct ResolutionInputRow: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            TextField("Width", text: $widthText)
+            TextField(L10n.tr("resolution.width.placeholder", default: "Width"), text: $widthText)
                 .textFieldStyle(.roundedBorder)
                 .font(.callout.monospacedDigit())
                 .multilineTextAlignment(.trailing)
                 .frame(width: 56)
                 .onSubmit(onSubmit)
-                .accessibilityLabel("RDP output width")
+                .accessibilityLabel(L10n.tr("resolution.width.a11y", default: "RDP output width"))
 
             Text("×")
                 .font(.callout)
@@ -27,13 +27,13 @@ struct ResolutionInputRow: View {
                 .fixedSize()
                 .accessibilityHidden(true)
 
-            TextField("Height", text: $heightText)
+            TextField(L10n.tr("resolution.height.placeholder", default: "Height"), text: $heightText)
                 .textFieldStyle(.roundedBorder)
                 .font(.callout.monospacedDigit())
                 .multilineTextAlignment(.trailing)
                 .frame(width: 56)
                 .onSubmit(onSubmit)
-                .accessibilityLabel("RDP output height")
+                .accessibilityLabel(L10n.tr("resolution.height.a11y", default: "RDP output height"))
 
             Menu {
                 ForEach(presets, id: \.self) { size in
@@ -55,8 +55,8 @@ struct ResolutionInputRow: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Choose a preset resolution")
-            .accessibilityLabel("Resolution presets")
+            .help(L10n.tr("resolution.presets.help", default: "Choose a preset resolution"))
+            .accessibilityLabel(L10n.tr("resolution.presets.a11y", default: "Resolution presets"))
         }
     }
 }

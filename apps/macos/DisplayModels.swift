@@ -38,15 +38,15 @@ struct DisplaySize: Hashable, Codable, Comparable {
         let wText = widthText.trimmingCharacters(in: .whitespacesAndNewlines)
         let hText = heightText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let w = Int(wText), let h = Int(hText) else {
-            return "Enter numeric width and height (e.g. 1920 and 1080)."
+            return L10n.tr("display.validation.numeric", default: "Enter numeric width and height (e.g. 1920 and 1080).")
         }
         guard w >= 640 && w <= 8192 && h >= 450 && h <= 4320 else {
-            return "Resolution must be within 640×450 to 8192×4320."
+            return L10n.tr("display.validation.range", default: "Resolution must be within 640×450 to 8192×4320.")
         }
         guard w % 2 == 0 && h % 2 == 0 else {
-            return "Width and height must both be even numbers."
+            return L10n.tr("display.validation.even", default: "Width and height must both be even numbers.")
         }
-        return "Enter an even resolution (e.g. 1920 × 1080 or 3440 × 1440)."
+        return L10n.tr("display.validation.fallback", default: "Enter an even resolution (e.g. 1920 × 1080 or 3440 × 1440).")
     }
 
     static func < (lhs: DisplaySize, rhs: DisplaySize) -> Bool {

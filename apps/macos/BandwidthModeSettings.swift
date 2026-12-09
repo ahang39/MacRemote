@@ -10,29 +10,29 @@ enum BandwidthMode: String, CaseIterable, Identifiable, Codable {
 
     var shortLabel: String {
         switch self {
-        case .high: "High Bandwidth"
-        case .low: "Low Bandwidth"
+        case .high: L10n.tr("bandwidth.high.short", default: "High Bandwidth")
+        case .low: L10n.tr("bandwidth.low.short", default: "Low Bandwidth")
         }
     }
 
     var compactLabel: String {
         switch self {
-        case .high: "High"
-        case .low: "Low"
+        case .high: L10n.tr("bandwidth.high.compact", default: "High")
+        case .low: L10n.tr("bandwidth.low.compact", default: "Low")
         }
     }
 
     var summary: String {
         switch self {
-        case .high: "60 fps · up to 100 Mbps · lossless PCM audio"
-        case .low: "30 fps · avg <200 KB/s · 48–64 kbps audio"
+        case .high: L10n.tr("bandwidth.high.summary", default: "60 fps · up to 100 Mbps · lossless PCM audio")
+        case .low: L10n.tr("bandwidth.low.summary", default: "30 fps · avg <200 KB/s · 48–64 kbps audio")
         }
     }
 
     var clientSummary: String {
         switch self {
-        case .high: "Best quality & smoothness · AVC444v2 · HiDPI"
-        case .low: "Data-saving smooth mode · AVC420 · 1080p cap"
+        case .high: L10n.tr("bandwidth.high.clientSummary", default: "Best quality & smoothness · AVC444v2 · HiDPI")
+        case .low: L10n.tr("bandwidth.low.clientSummary", default: "Data-saving smooth mode · AVC420 · 1080p cap")
         }
     }
 

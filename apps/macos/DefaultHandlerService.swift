@@ -13,7 +13,7 @@ enum DefaultHandlerOwner: Equatable {
         case .macRemote: return "MacRemote"
         case .windowsApp: return "Windows App"
         case .other(let name, _): return name
-        case .unassigned: return "Not set"
+        case .unassigned: return L10n.tr("handler.owner.unassigned", default: "Not set")
         }
     }
 
@@ -34,12 +34,17 @@ struct DefaultHandlerSnapshot: Equatable {
 
     var summaryLabel: String {
         if isFullyTakenOver {
-            return "MacRemote opens .rdp files & rdp://"
+            return L10n.tr("handler.summary.takenOver", default: "MacRemote opens .rdp files & rdp://")
         }
         if rdpFileOwner == rdpSchemeOwner {
-            return "Currently: \(rdpFileOwner.displayName)"
+            return L10n.tr("handler.summary.single", default: "Currently: %@", rdpFileOwner.displayName)
         }
-        return ".rdp → \(rdpFileOwner.displayName) · rdp:// → \(rdpSchemeOwner.displayName)"
+        return L10n.tr(
+            "handler.summary.split",
+            default: ".rdp → %@ · rdp:// → %@",
+            rdpFileOwner.displayName,
+            rdpSchemeOwner.displayName
+        )
     }
 }
 
@@ -115,7 +120,7 @@ final class DefaultHandlerService {
             completion(NSError(
                 domain: "MacRemoteDefaultHandler",
                 code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "MacRemoteClient.app helper was not found."]
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("handler.error.missingClient", default: "MacRemoteClient.app helper was not found.")]
             ))
             return
         }
@@ -127,7 +132,7 @@ final class DefaultHandlerService {
             completion(NSError(
                 domain: "MacRemoteDefaultHandler",
                 code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "Windows App is not installed in /Applications."]
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("handler.error.missingWindowsApp", default: "Windows App is not installed in /Applications.")]
             ))
             return
         }

@@ -77,6 +77,45 @@ struct TestClientProfileStore {
         check(consumed.host == "203.0.113.10" && consumed.bandwidthMode == .low, "Consumed payload matches")
         check(!FileManager.default.fileExists(atPath: handoffURL.path), "Handoff file deleted after consume")
 
+        // Editing must update the original UUID, not create a second computer.
+        let original = reloaded[0]
+        let renamed = original.revised(
+            name: "Renamed", host: original.host, port: original.port,
+            domain: original.domain, username: original.username,
+            bandwidthMode: .high, rdpFilePath: original.rdpFilePath
+        )
+        check(renamed.id == original.id && renamed.trustedCertFingerprint == "AA:BB:CC",
+              "Rename preserves identity and certificate trust")
+        check(original.matchesIdentity(host: original.host, port: original.port,
+                                       domain: original.domain, username: original.username),
+              "Matching host and account retain the saved password")
+        check(!original.matchesIdentity(host: original.host, port: original.port,
+                                        domain: "OTHER", username: original.username),
+              "Different domain is a different account")
+        var imported = renamed
+        imported.rdpFilePath = "/tmp/old.rdp"
+        let edited = imported.revised(
+            name: "", host: "2001:db8::2", port: 3391,
+            domain: original.domain, username: original.username,
+            bandwidthMode: .low, rdpFilePath: imported.rdpFilePath
+        )
+        check(edited.id == original.id && edited.name.isEmpty, "Edit preserves UUID and allows clearing nickname")
+        check(edited.trustedCertFingerprint == nil && edited.rdpFilePath == nil,
+              "Changed endpoint must not reuse certificate trust or stale RDP file")
+        check(edited.endpointLabel == "[2001:db8::2]:3391" &&
+              ClientConnectionProfile.formatEndpoint(host: "2001:db8::2", port: 3391) == "[2001:db8::2]:3391" &&
+              ClientConnectionProfile.formatEndpoint(host: "2001:db8::2", port: 3389) == "2001:db8::2" &&
+              ClientEndpointParser.parseAddress(edited.endpointLabel)?.port == 3391,
+              "Custom IPv6 port round-trips through edit form")
+        check(!original.matchesIdentity(host: edited.host, port: edited.port,
+                                        domain: edited.domain, username: edited.username),
+              "Changed endpoint must not silently reuse the saved password")
+        let updatedProfiles = try store.upsert(edited)
+        check(updatedProfiles.count == 1 && updatedProfiles[0].id == original.id &&
+              updatedProfiles[0].host == edited.host, "Edit replaces the saved computer")
+        let deletedProfiles = try store.delete(id: original.id)
+        check(deletedProfiles.isEmpty && store.loadProfiles().isEmpty, "Deleted computer stays deleted")
+
         // 4. RDP file preview parsing (UTF-8)
         let rdpURL = tempDir.appendingPathComponent("sample.rdp")
         let rdpText = """

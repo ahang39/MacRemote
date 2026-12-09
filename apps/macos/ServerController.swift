@@ -44,7 +44,7 @@ final class MacRemoteController: ObservableObject {
     @Published var defaultBandwidthMode = BandwidthMode.load() {
         didSet { defaultBandwidthMode.save() }
     }
-    @Published private(set) var statusText = "Checking..."
+    @Published private(set) var statusText = L10n.tr("server.status.checking", default: "Checking...")
     @Published private var serverError: String?
     @Published private var readinessError: String?
 
@@ -84,7 +84,7 @@ final class MacRemoteController: ObservableObject {
             throw NSError(
                 domain: "MacRemote", code: Int(process.terminationStatus),
                 userInfo: [NSLocalizedDescriptionKey:
-                    "The RDP helper status check exited with code \(process.terminationStatus)."])
+                    L10n.tr("server.error.helperExit", default: "The RDP helper status check exited with code %d.", Int(process.terminationStatus))])
         }
         return try JSONDecoder().decode(ServerReadiness.self, from: data)
     }
@@ -98,7 +98,7 @@ final class MacRemoteController: ObservableObject {
             return true
         } catch {
             screenCaptureGranted = nil
-            readinessError = "Could not check the RDP helper: \(error.localizedDescription)"
+            readinessError = L10n.tr("server.error.checkHelper", default: "Could not check the RDP helper: %@", error.localizedDescription)
             return false
         }
     }
@@ -107,8 +107,10 @@ final class MacRemoteController: ObservableObject {
         let available = checkReadiness()
         guard !wantsServer, serverError == nil else { return }
         statusText = available
-            ? (screenCaptureGranted == true ? "Stopped" : "Screen Recording needed")
-            : "Unavailable"
+            ? (screenCaptureGranted == true
+                ? L10n.tr("server.status.stopped", default: "Stopped")
+                : L10n.tr("server.status.screenRecordingNeeded", default: "Screen Recording needed"))
+            : L10n.tr("server.status.unavailable", default: "Unavailable")
     }
 
     func start() {
@@ -121,17 +123,18 @@ final class MacRemoteController: ObservableObject {
         serverError = nil
         guard checkReadiness() else {
             lifecycle = .stopped
-            statusText = "Unavailable"
+            statusText = L10n.tr("server.status.unavailable", default: "Unavailable")
             return
         }
         guard screenCaptureGranted == true else {
-            stopWithError("macOS has not granted MacRemote screen recording. "
-                + "Choose Enable Screen Recording, allow MacRemote in System Settings, "
-                + "then quit and reopen MacRemote before starting the server.")
+            stopWithError(L10n.tr(
+                "server.error.screenRecordingDenied",
+                default: "macOS has not granted MacRemote screen recording. Choose Enable Screen Recording, allow MacRemote in System Settings, then quit and reopen MacRemote before starting the server."
+            ))
             return
         }
         guard let number = UInt16(port), number > 0 else {
-            stopWithError("Port must be between 1 and 65535.")
+            stopWithError(L10n.tr("server.error.invalidPort", default: "Port must be between 1 and 65535."))
             return
         }
 
@@ -166,10 +169,10 @@ final class MacRemoteController: ObservableObject {
             try process.run()
             startedAt = ProcessInfo.processInfo.systemUptime
             lifecycle = .running(process, onExit: .recover)
-            statusText = "Running · TCP \(number)"
+            statusText = L10n.tr("server.status.running", default: "Running · TCP %u", UInt(number))
         } catch {
             closeLog()
-            stopWithError("Unable to start RDP: \(error.localizedDescription)")
+            stopWithError(L10n.tr("server.error.unableToStart", default: "Unable to start RDP: %@", error.localizedDescription))
         }
     }
 
@@ -180,7 +183,7 @@ final class MacRemoteController: ObservableObject {
 
     private func stopWithError(_ reason: String) {
         lifecycle = .stopped
-        statusText = "Stopped"
+        statusText = L10n.tr("server.status.stopped", default: "Stopped")
         serverError = reason
     }
 
@@ -189,12 +192,12 @@ final class MacRemoteController: ObservableObject {
             restartAttempts = 0
         }
         guard restartAttempts < 5 else {
-            stopWithError("RDP stopped after repeated failures. \(reason)")
+            stopWithError(L10n.tr("server.error.repeatedFailures", default: "RDP stopped after repeated failures. %@", reason))
             return
         }
         restartAttempts += 1
         let delay = ServerRestartPolicy.delay(forAttempt: restartAttempts)
-        statusText = "RDP recovery in \(Int(delay))s"
+        statusText = L10n.tr("server.status.recovery", default: "RDP recovery in %ds", Int(delay))
         serverError = reason
         let item = DispatchWorkItem { [weak self] in self?.launch() }
         lifecycle = .recovering(item)
@@ -213,7 +216,7 @@ final class MacRemoteController: ObservableObject {
         switch transition {
         case .stop:
             lifecycle = .stopped
-            statusText = "Stopped"
+            statusText = L10n.tr("server.status.stopped", default: "Stopped")
             serverError = nil
         case .restart:
             restartAttempts = 0
@@ -226,7 +229,7 @@ final class MacRemoteController: ObservableObject {
     func restartForOutputChange() {
         guard case .running(let process, .recover) = lifecycle else { return }
         lifecycle = .running(process, onExit: .restart)
-        statusText = "Restarting with new output…"
+        statusText = L10n.tr("server.status.restartingOutput", default: "Restarting with new output…")
         terminate(process)
     }
 
@@ -236,12 +239,12 @@ final class MacRemoteController: ObservableObject {
             return
         case .running(let process, _):
             lifecycle = .running(process, onExit: .stop)
-            statusText = "Stopping..."
+            statusText = L10n.tr("server.status.stopping", default: "Stopping...")
             terminate(process)
         case .recovering(let item):
             item.cancel()
             lifecycle = .stopped
-            statusText = "Stopped"
+            statusText = L10n.tr("server.status.stopped", default: "Stopped")
             serverError = nil
         }
     }
@@ -258,8 +261,10 @@ final class MacRemoteController: ObservableObject {
         _ = CGRequestScreenCaptureAccess()
         refresh()
         if screenCaptureGranted == false {
-            readinessError = "Allow MacRemote in Privacy & Security → Screen & "
-                + "System Audio Recording. macOS may require restarting the app."
+            readinessError = L10n.tr(
+                "server.error.allowScreenRecording",
+                default: "Allow MacRemote in Privacy & Security → Screen & System Audio Recording. macOS may require restarting the app."
+            )
             openPermissions()
         }
     }

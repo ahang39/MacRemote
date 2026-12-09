@@ -11,33 +11,33 @@ enum ClientAccountType: String, CaseIterable, Identifiable, Codable {
 
     var shortLabel: String {
         switch self {
-        case .microsoft: "Microsoft"
-        case .local: "Local / Mac"
-        case .domain: "Domain"
+        case .microsoft: L10n.tr("account.microsoft.short", default: "Microsoft")
+        case .local: L10n.tr("account.local.short", default: "Local / Mac")
+        case .domain: L10n.tr("account.domain.short", default: "Domain")
         }
     }
 
     var usernamePlaceholder: String {
         switch self {
-        case .microsoft: "Email (name@example.com)"
-        case .local: "Username"
-        case .domain: "Username"
+        case .microsoft: L10n.tr("account.microsoft.userPlaceholder", default: "Email (name@example.com)")
+        case .local: L10n.tr("account.local.userPlaceholder", default: "Username")
+        case .domain: L10n.tr("account.domain.userPlaceholder", default: "Username")
         }
     }
 
     var passwordPlaceholder: String {
         switch self {
-        case .microsoft: "Microsoft password (not PIN)"
-        case .local: "Password"
-        case .domain: "Password"
+        case .microsoft: L10n.tr("account.microsoft.passwordPlaceholder", default: "Microsoft password (not PIN)")
+        case .local: L10n.tr("account.local.passwordPlaceholder", default: "Password")
+        case .domain: L10n.tr("account.domain.passwordPlaceholder", default: "Password")
         }
     }
 
     var helperHint: String {
         switch self {
-        case .microsoft: "Auto-sets domain MicrosoftAccount · use account password, not Windows Hello PIN."
-        case .local: "For Windows local accounts or macOS MacRemote hosts (no domain)."
-        case .domain: "For Active Directory / workgroup domains (DOMAIN\\user)."
+        case .microsoft: L10n.tr("account.microsoft.hint", default: "Auto-sets domain MicrosoftAccount · use account password, not Windows Hello PIN.")
+        case .local: L10n.tr("account.local.hint", default: "For Windows local accounts or macOS MacRemote hosts (no domain).")
+        case .domain: L10n.tr("account.domain.hint", default: "For Active Directory / workgroup domains (DOMAIN\\user).")
         }
     }
 
@@ -110,8 +110,38 @@ struct ClientConnectionProfile: Codable, Identifiable, Equatable {
         return trimmed.isEmpty ? host : trimmed
     }
 
+    static func formatEndpoint(host: String, port: UInt16) -> String {
+        guard port != 3389 else { return host }
+        let address = host.contains(":") ? "[\(host)]" : host
+        return "\(address):\(port)"
+    }
+
     var endpointLabel: String {
-        port == 3389 ? host : "\(host):\(port)"
+        Self.formatEndpoint(host: host, port: port)
+    }
+
+    func matchesEndpoint(host: String, port: UInt16) -> Bool {
+        self.host.caseInsensitiveCompare(host) == .orderedSame && self.port == port
+    }
+
+    func matchesIdentity(host: String, port: UInt16, domain: String, username: String) -> Bool {
+        matchesEndpoint(host: host, port: port) &&
+        self.domain.caseInsensitiveCompare(domain) == .orderedSame &&
+        self.username.caseInsensitiveCompare(username) == .orderedSame
+    }
+
+    func revised(
+        name: String, host: String, port: UInt16, domain: String, username: String,
+        bandwidthMode: BandwidthMode, rdpFilePath: String?
+    ) -> Self {
+        let sameEndpoint = matchesEndpoint(host: host, port: port)
+        return Self(
+            id: id, name: name, host: host, port: port, domain: domain,
+            username: username, bandwidthMode: bandwidthMode,
+            trustedCertFingerprint: sameEndpoint ? trustedCertFingerprint : nil,
+            rdpFilePath: sameEndpoint || rdpFilePath != self.rdpFilePath ? rdpFilePath : nil,
+            lastUsedAt: lastUsedAt
+        )
     }
 }
 
@@ -426,7 +456,7 @@ enum ClientAppLauncher {
             completion(NSError(
                 domain: "MacRemoteClientLauncher",
                 code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "MacRemoteClient.app helper is missing from this bundle."]
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("client.error.missingHelper", default: "MacRemoteClient.app helper is missing from this bundle.")]
             ))
             return
         }

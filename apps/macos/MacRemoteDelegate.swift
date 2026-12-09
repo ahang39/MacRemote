@@ -14,6 +14,13 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
     private var shouldReopenAfterModeChange = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        appItem.submenu = NSMenu()
+        mainMenu.addItem(appItem)
+        mainMenu.addItem(TextEditingMenu.makeItem())
+        NSApp.mainMenu = mainMenu
+
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
             button.image = NSImage(
@@ -21,7 +28,7 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
                 accessibilityDescription: "MacRemote"
             )
             button.image?.isTemplate = true
-            button.toolTip = "MacRemote settings"
+            button.toolTip = L10n.tr("statusItem.tooltip", default: "MacRemote settings")
             button.target = self
             button.action = #selector(toggleSettingsPopover)
         }
@@ -94,9 +101,11 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
             popover.contentViewController = hosting
             settingsPopover = popover
         }
+        NSApp.activate(ignoringOtherApps: true)
         settingsPopover?.show(
             relativeTo: button.bounds, of: button, preferredEdge: .minY
         )
+        settingsPopover?.contentViewController?.view.window?.makeKey()
         monitorOutsideClicks()
     }
 
@@ -139,6 +148,7 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
 
     func popoverDidClose(_ notification: Notification) {
         removeOutsideClickMonitors()
+        ClientConnectViewModel.shared.clearPendingDelete()
     }
 
     func applicationShouldHandleReopen(

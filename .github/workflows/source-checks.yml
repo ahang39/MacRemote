@@ -27,35 +27,44 @@ jobs:
           python3 -c "import ast, pathlib; ast.parse(pathlib.Path('tools/bundle-runtime.py').read_text()); ast.parse(pathlib.Path('tests/test_cli.py').read_text())"
           grep -q 'PolyForm Noncommercial License 1.0.0' LICENSE
           python3 tests/test_bundle_runtime.py
+          python3 tests/test_localization.py
 
       - name: Swift UI typecheck
         shell: bash
         run: |
           set -euo pipefail
-          xcrun swiftc -parse-as-library -typecheck -swift-version 5 \
-            apps/macos/MacRemoteApp.swift \
-            apps/macos/MacRemoteDelegate.swift \
-            apps/macos/MacRemoteMenu.swift \
-            apps/macos/ClientProfileStore.swift \
-            apps/macos/DefaultHandlerService.swift \
-            apps/macos/ServerController.swift \
-            apps/macos/BandwidthModeSettings.swift \
-            apps/macos/ListenPortSettings.swift \
-            apps/macos/DisplayModels.swift \
-            apps/macos/DisplayModeService.swift \
-            apps/macos/DisplayModeOperations.swift \
-            apps/macos/DisplayConfigurationStore.swift \
-            apps/macos/ClientDevicePreferences.swift \
-            apps/macos/DisplayOutputSettings.swift \
-            apps/macos/EditableResolutionComboBox.swift \
+          ui_sources=(
+            apps/macos/Localization.swift
+            apps/macos/TextEditingMenu.swift
+            apps/macos/MacRemoteDelegate.swift
+            apps/macos/MacRemoteMenu.swift
+            apps/macos/ClientProfileStore.swift
+            apps/macos/DefaultHandlerService.swift
+            apps/macos/ServerController.swift
+            apps/macos/BandwidthModeSettings.swift
+            apps/macos/ListenPortSettings.swift
+            apps/macos/DisplayModels.swift
+            apps/macos/DisplayModeService.swift
+            apps/macos/DisplayModeOperations.swift
+            apps/macos/DisplayConfigurationStore.swift
+            apps/macos/ClientDevicePreferences.swift
+            apps/macos/DisplayOutputSettings.swift
+            apps/macos/EditableResolutionComboBox.swift
             apps/macos/ServerRestartPolicy.swift
+          )
+          xcrun swiftc -parse-as-library -typecheck -swift-version 5 apps/macos/MacRemoteApp.swift "${ui_sources[@]}"
+          xcrun swiftc -parse-as-library -swift-version 5 "${ui_sources[@]}" tests/test_client_connect_view_model.swift -o "$RUNNER_TEMP/test-client-connect-view-model"
+          "$RUNNER_TEMP/test-client-connect-view-model"
           xcrun swiftc -parse-as-library -typecheck -swift-version 5 \
+            apps/macos/Localization.swift \
             apps/macos/DisplayModels.swift \
             apps/macos/DisplayModeService.swift \
             apps/macos/DisplayOverrideTool.swift
           xcrun swiftc -parse-as-library -typecheck -swift-version 5 \
             -import-objc-header apps/macos/ClientApp/ClientBridge.h \
             -I src/client \
+            apps/macos/Localization.swift \
+            apps/macos/TextEditingMenu.swift \
             apps/macos/BandwidthModeSettings.swift \
             apps/macos/ClientProfileStore.swift \
             apps/macos/DefaultHandlerService.swift \
@@ -70,12 +79,14 @@ jobs:
         run: |
           set -euo pipefail
           xcrun swiftc -O -parse-as-library -swift-version 5 \
+            apps/macos/Localization.swift \
             apps/macos/BandwidthModeSettings.swift \
             apps/macos/ClientProfileStore.swift \
             tests/test_client_profile_store.swift \
             -o "$RUNNER_TEMP/test-client-profile-store"
           "$RUNNER_TEMP/test-client-profile-store"
           xcrun swiftc -O -parse-as-library -swift-version 5 \
+            apps/macos/Localization.swift \
             apps/macos/BandwidthModeSettings.swift \
             apps/macos/ClientProfileStore.swift \
             apps/macos/DefaultHandlerService.swift \
@@ -94,6 +105,7 @@ jobs:
             -o "$RUNNER_TEMP/test-port-settings"
           "$RUNNER_TEMP/test-port-settings"
           xcrun swiftc -O -parse-as-library -swift-version 5 \
+            apps/macos/Localization.swift \
             apps/macos/BandwidthModeSettings.swift tests/test_bandwidth_mode_settings.swift \
             -o "$RUNNER_TEMP/test-bandwidth-mode-settings"
           "$RUNNER_TEMP/test-bandwidth-mode-settings"
@@ -103,6 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           xcrun swiftc -O -parse-as-library -swift-version 5 \
+            apps/macos/Localization.swift \
             apps/macos/DisplayModels.swift \
             apps/macos/DisplayModeService.swift \
             apps/macos/DisplayModeOperations.swift \
@@ -114,6 +127,7 @@ jobs:
             -o "$RUNNER_TEMP/test-display"
           "$RUNNER_TEMP/test-display"
           xcrun swiftc -O -parse-as-library -swift-version 5 \
+            apps/macos/Localization.swift \
             apps/macos/ServerController.swift apps/macos/BandwidthModeSettings.swift \
             apps/macos/ListenPortSettings.swift \
             apps/macos/ServerRestartPolicy.swift tests/test_server_restart_policy.swift \

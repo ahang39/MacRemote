@@ -63,8 +63,14 @@ final class DisplayOutputSettings: ObservableObject {
             self.modeVerification = nil
             self.refreshDisplayState()
             if !self.isObservedModeApplied(expected, step: step) {
-                self.message = "macOS reverted to \(self.actualMode?.label ?? "unknown"). " +
-                    "Your selected \(expected.label) preference is preserved."
+                let actualLabel = self.actualMode?.label
+                    ?? L10n.tr("display.msg.unknownMode", default: "unknown")
+                self.message = L10n.tr(
+                    "display.msg.reverted",
+                    default: "macOS reverted to %@. Your selected %@ preference is preserved.",
+                    actualLabel,
+                    expected.label
+                )
             }
         }
         modeVerification = item
@@ -112,7 +118,11 @@ final class DisplayOutputSettings: ObservableObject {
         draftScaleStep = savedStep
         refreshDisplayState()
         if let mode = chosenMode, !supportedSet(for: scaleStep).contains(mode) {
-            message = "HiDPI mode \(mode.label) is not available. Select it to see the required action."
+            message = L10n.tr(
+                "display.msg.hidpiNotAvailable",
+                default: "HiDPI mode %@ is not available. Select it to see the required action.",
+                mode.label
+            )
         }
     }
 
@@ -202,12 +212,12 @@ final class DisplayOutputSettings: ObservableObject {
     func commit(output: String, step: Int, serverRunning: Bool) -> CommitResult {
         guard let base = DisplaySize(text: output) else {
             refreshDisplayState()
-            message = "Use a valid even resolution, e.g. 2304 × 1296 or 3440 × 1440."
+            message = L10n.tr("display.msg.invalidEvenResolution", default: "Use a valid even resolution, e.g. 2304 × 1296 or 3440 × 1440.")
             return .rejected
         }
 
         guard let resolved = resolvedScale(output: output, step: step) else {
-            message = "Invalid scaling level."
+            message = L10n.tr("display.msg.invalidScale", default: "Invalid scaling level.")
             return .rejected
         }
         let previousOutput = configuration.runningOutput()
@@ -215,8 +225,8 @@ final class DisplayOutputSettings: ObservableObject {
         guard let nativeMode = modeService.supportedMode(target, allowNative1x: step == 0) else {
             refreshDisplayState()
             message = modeService.allowsOverrideInstallation
-                ? "HiDPI mode \(target.label) is unavailable. Create it or restart macOS to load it."
-                : "HiDPI mode \(target.label) is unavailable on this display. Choose an existing macOS display mode."
+                ? L10n.tr("display.msg.hidpiCreateOrRestart", default: "HiDPI mode %@ is unavailable. Create it or restart macOS to load it.", target.label)
+                : L10n.tr("display.msg.hidpiChooseExisting", default: "HiDPI mode %@ is unavailable on this display. Choose an existing macOS display mode.", target.label)
             return .rejected
         }
 
@@ -232,7 +242,9 @@ final class DisplayOutputSettings: ObservableObject {
         if needsModeSwitch {
             guard modeService.applyPersistentMode(nativeMode) == .success else {
                 refreshDisplayState()
-                message = "macOS rejected \(target.label)\(nativeMode.hiDPISize != nil ? " HiDPI" : "")."
+                message = nativeMode.hiDPISize != nil
+                    ? L10n.tr("display.msg.rejectedHiDPI", default: "macOS rejected %@ HiDPI.", target.label)
+                    : L10n.tr("display.msg.rejected", default: "macOS rejected %@.", target.label)
                 return .rejected
             }
         }
@@ -254,7 +266,7 @@ final class DisplayOutputSettings: ObservableObject {
         } catch {
             outputText = configuration.initialOutput().label
             refreshDisplayState()
-            message = "Could not save display preference: \(error.localizedDescription)"
+            message = L10n.tr("display.msg.saveFailed", default: "Could not save display preference: %@", error.localizedDescription)
             return .rejected
         }
 
@@ -270,25 +282,30 @@ final class DisplayOutputSettings: ObservableObject {
         let outputChanged = previousOutput != base
         if !needsModeSwitch {
             if outputChanged && serverRunning {
-                message = "RDP output updated to \(base.label) (applying live…)."
+                message = L10n.tr("display.msg.updatedLive", default: "RDP output updated to %@ (applying live…).", base.label)
             } else if resolved.isReused {
-                message = "Reused existing \(target.label) HiDPI " +
-                    "(actual \(String(format: "%.1f", resolved.actualPercent))% scale)."
+                message = L10n.tr("display.msg.reusedExisting", default: "Reused existing %@ HiDPI (actual %.1f%% scale).", target.label, resolved.actualPercent)
             } else {
                 message = savedForClient
-                    ? "Display preference saved for this device."
-                    : "Display preference saved."
+                    ? L10n.tr("display.msg.savedForDevice", default: "Display preference saved for this device.")
+                    : L10n.tr("display.msg.saved", default: "Display preference saved.")
             }
             return outputChanged && serverRunning ? .applied : .saved
         }
 
         if captureSyncFailed {
-            message = "Display mode changed, but capture geometry could not be synchronized."
+            message = L10n.tr("display.msg.captureSyncFailed", default: "Display mode changed, but capture geometry could not be synchronized.")
         } else {
-            let kind = nativeMode.hiDPISize != nil ? " HiDPI" : ""
-            message = "Display: \(target.label)\(kind) · RDP output: \(base.label)" +
-                (resolved.isReused
-                    ? " · Reused (\(String(format: "%.1f", resolved.actualPercent))%)" : "")
+            let isHiDPI = nativeMode.hiDPISize != nil
+            if resolved.isReused {
+                message = isHiDPI
+                    ? L10n.tr("display.msg.appliedHiDPIReused", default: "Display: %@ HiDPI · RDP output: %@ · Reused (%.1f%%)", target.label, base.label, resolved.actualPercent)
+                    : L10n.tr("display.msg.appliedReused", default: "Display: %@ · RDP output: %@ · Reused (%.1f%%)", target.label, base.label, resolved.actualPercent)
+            } else {
+                message = isHiDPI
+                    ? L10n.tr("display.msg.appliedHiDPI", default: "Display: %@ HiDPI · RDP output: %@", target.label, base.label)
+                    : L10n.tr("display.msg.applied", default: "Display: %@ · RDP output: %@", target.label, base.label)
+            }
         }
         validateDisplaySwitch(target, step: step)
         return .applied
@@ -299,14 +316,14 @@ final class DisplayOutputSettings: ObservableObject {
         guard !isActivating, action(for: output, step: step) == .install,
               let target = resolvedScale(output: output, step: step)?.selected else { return }
         isActivating = true
-        message = "Requesting administrator authorization for \(target.label) HiDPI…"
+        message = L10n.tr("display.msg.requestingAdmin", default: "Requesting administrator authorization for %@ HiDPI…", target.label)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result: String
             do {
                 try DisplayModeOperations.install([target])
-                result = "HiDPI mode \(target.label) saved. Restart macOS to load the new resolution."
+                result = L10n.tr("display.msg.hidpiSavedRestart", default: "HiDPI mode %@ saved. Restart macOS to load the new resolution.", target.label)
             } catch {
-                result = "Install not completed: \(error.localizedDescription)"
+                result = L10n.tr("display.msg.installFailed", default: "Install not completed: %@", error.localizedDescription)
             }
             DispatchQueue.main.async {
                 guard let self else { return }

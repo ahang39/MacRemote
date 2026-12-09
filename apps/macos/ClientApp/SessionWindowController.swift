@@ -13,7 +13,7 @@ enum ClientSessionPhase: Equatable {
 @MainActor
 final class ClientSessionBridge: ObservableObject {
     @Published private(set) var phase: ClientSessionPhase = .idle
-    @Published private(set) var statusMessage: String = "Preparing…"
+    @Published private(set) var statusMessage: String = L10n.tr("session.status.preparing", default: "Preparing…")
     @Published var bandwidthMode: BandwidthMode
     @Published var useHiDPI: Bool = true
     @Published private(set) var fps: UInt32 = 0
@@ -116,8 +116,8 @@ final class ClientSessionBridge: ObservableObject {
         guard let created else {
             retained.release()
             selfRetained = nil
-            phase = .failed("Failed to initialize RDP client session")
-            statusMessage = "Initialization failed"
+            phase = .failed(L10n.tr("session.error.initFailed", default: "Failed to initialize RDP client session"))
+            statusMessage = L10n.tr("session.status.initFailed", default: "Initialization failed")
             onPhaseChanged?(phase)
             return
         }
@@ -128,8 +128,8 @@ final class ClientSessionBridge: ObservableObject {
             session = nil
             retained.release()
             selfRetained = nil
-            phase = .failed("Failed to start RDP worker thread")
-            statusMessage = "Start failed"
+            phase = .failed(L10n.tr("session.error.startThreadFailed", default: "Failed to start RDP worker thread"))
+            statusMessage = L10n.tr("session.status.startFailed", default: "Start failed")
             onPhaseChanged?(phase)
             return
         }
@@ -143,12 +143,12 @@ final class ClientSessionBridge: ObservableObject {
 
     func reconnect() {
         guard let session else { return }
-        statusMessage = "Reconnecting…"
+        statusMessage = L10n.tr("session.status.reconnecting", default: "Reconnecting…")
         phase = .reconnecting
         onPhaseChanged?(phase)
         if !mr_client_session_reconnect(session) {
-            phase = .failed("Failed to restart RDP connection")
-            statusMessage = "Reconnect failed"
+            phase = .failed(L10n.tr("session.error.reconnectFailed", default: "Failed to restart RDP connection"))
+            statusMessage = L10n.tr("session.status.reconnectFailed", default: "Reconnect failed")
             onPhaseChanged?(phase)
         }
     }
@@ -239,16 +239,51 @@ final class ClientSessionBridge: ObservableObject {
         }
     }
 
+    private static func localizeCoreStatus(_ raw: String) -> String {
+        switch raw {
+        case "Connecting…":
+            return L10n.tr("session.status.connecting", default: "Connecting…")
+        case "Connected":
+            return L10n.tr("session.status.connected", default: "Connected")
+        case "Disconnected":
+            return L10n.tr("session.status.disconnected", default: "Disconnected")
+        case "Switching to Low Bandwidth…":
+            return L10n.tr("session.status.switchingLow", default: "Switching to Low Bandwidth…")
+        case "Switching to High Bandwidth…":
+            return L10n.tr("session.status.switchingHigh", default: "Switching to High Bandwidth…")
+        case "Connection failed":
+            return L10n.tr("session.error.connectionFailed", default: "Connection failed")
+        case "Session disconnected":
+            return L10n.tr("session.error.sessionDisconnected", default: "Session disconnected")
+        default:
+            if raw.hasPrefix("Reconnecting over TCP ("), raw.hasSuffix(")…") {
+                let inner = raw.dropFirst("Reconnecting over TCP (".count).dropLast(")…".count)
+                let parts = inner.split(separator: "/")
+                if parts.count == 2, let attempt = Int(parts[0]), let total = Int(parts[1]) {
+                    return L10n.tr("session.status.reconnectingTCPAttempt", default: "Reconnecting over TCP (%d/%d)…", attempt, total)
+                }
+            } else if raw.hasPrefix("Reconnecting ("), raw.hasSuffix(")…") {
+                let inner = raw.dropFirst("Reconnecting (".count).dropLast(")…".count)
+                let parts = inner.split(separator: "/")
+                if parts.count == 2, let attempt = Int(parts[0]), let total = Int(parts[1]) {
+                    return L10n.tr("session.status.reconnectingAttempt", default: "Reconnecting (%d/%d)…", attempt, total)
+                }
+            }
+            return raw
+        }
+    }
+
     private func handleStateChange(state: MRClientState, message: String) {
-        statusMessage = message
+        let localized = Self.localizeCoreStatus(message)
+        statusMessage = localized
         switch state {
         case MR_CLIENT_STATE_IDLE:         phase = .idle
         case MR_CLIENT_STATE_CONNECTING:   phase = .connecting
         case MR_CLIENT_STATE_CONNECTED:    phase = .connected
         case MR_CLIENT_STATE_RECONNECTING: phase = .reconnecting
         case MR_CLIENT_STATE_DISCONNECTED: phase = .disconnected
-        case MR_CLIENT_STATE_FAILED:       phase = .failed(message)
-        default:                           phase = .failed(message)
+        case MR_CLIENT_STATE_FAILED:       phase = .failed(localized)
+        default:                           phase = .failed(localized)
         }
         onPhaseChanged?(phase)
     }
@@ -266,18 +301,24 @@ final class ClientSessionBridge: ObservableObject {
                 let alert = NSAlert()
                 alert.alertStyle = isChanged ? .critical : .informational
                 alert.messageText = isChanged
-                    ? "Remote Host Certificate Changed"
-                    : "Verify Remote Host Certificate"
-                alert.informativeText = """
-                Host: \(host):\(port)
-                Common Name: \(commonName.isEmpty ? "(none)" : commonName)
-                SHA-256: \(fingerprint)
-
-                \(isChanged ? "WARNING: This host's certificate changed since your last trusted connection." : "Trust this certificate to continue connecting?")
-                """
-                alert.addButton(withTitle: "Trust & Remember")
-                alert.addButton(withTitle: "Trust Once")
-                alert.addButton(withTitle: "Cancel")
+                    ? L10n.tr("cert.title.changed", default: "Remote Host Certificate Changed")
+                    : L10n.tr("cert.title.verify", default: "Verify Remote Host Certificate")
+                let displayCN = commonName.isEmpty ? L10n.tr("cert.none", default: "(none)") : commonName
+                let promptTail = isChanged
+                    ? L10n.tr("cert.warning.changed", default: "WARNING: This host's certificate changed since your last trusted connection.")
+                    : L10n.tr("cert.prompt.trust", default: "Trust this certificate to continue connecting?")
+                alert.informativeText = L10n.tr(
+                    "cert.body",
+                    default: "Host: %@:%u\nCommon Name: %@\nSHA-256: %@\n\n%@",
+                    host,
+                    UInt(port),
+                    displayCN,
+                    fingerprint,
+                    promptTail
+                )
+                alert.addButton(withTitle: L10n.tr("cert.button.trustRemember", default: "Trust & Remember"))
+                alert.addButton(withTitle: L10n.tr("cert.button.trustOnce", default: "Trust Once"))
+                alert.addButton(withTitle: L10n.tr("common.cancel", default: "Cancel"))
 
                 NSApp.activate(ignoringOtherApps: true)
                 let response = alert.runModal()
@@ -386,7 +427,7 @@ private struct BandwidthModePillSwitcher: View {
         }
         .padding(2)
         .background(Color.white.opacity(0.08), in: Capsule())
-        .help("Switch between High Bandwidth (AVC444v2 · HiDPI) and Low Bandwidth (AVC420 · 1080p cap)")
+        .help(L10n.tr("hud.bandwidth.help", default: "Switch between High Bandwidth (AVC444v2 · HiDPI) and Low Bandwidth (AVC420 · 1080p cap)"))
     }
 }
 
@@ -494,7 +535,7 @@ private struct SessionFloatingHUD: View {
                 HUDIconButton(
                     systemName: "gauge.with.dots.needle.bottom.50percent",
                     active: hud.showMiniStats,
-                    helpText: "Toggle corner performance badge (⌃⌥I)"
+                    helpText: L10n.tr("hud.miniStats.help", default: "Toggle corner performance badge (⌃⌥I)")
                 ) {
                     hud.showMiniStats.toggle()
                 }
@@ -502,14 +543,14 @@ private struct SessionFloatingHUD: View {
                 HUDIconButton(
                     systemName: hud.isPinned ? "pin.fill" : "pin",
                     active: hud.isPinned,
-                    helpText: "Pin or auto-hide top toolbar (⌃⌥H)",
+                    helpText: L10n.tr("hud.pin.help", default: "Pin or auto-hide top toolbar (⌃⌥H)"),
                     action: onTogglePin
                 )
 
                 HUDIconButton(
                     systemName: "gamecontroller.fill",
                     active: gameInput.isPointerLocked,
-                    helpText: "Game mouse lock & system shortcuts (⌃⌥G)"
+                    helpText: L10n.tr("hud.gameInput.help", default: "Game mouse lock & system shortcuts (⌃⌥G)")
                 ) {
                     gameInput.toggleGameMode()
                 }
@@ -526,11 +567,11 @@ private struct SessionFloatingHUD: View {
                         .background(Color.white.opacity(0.10), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Toggle native Retina HiDPI vs 1x logical scaling")
+                .help(L10n.tr("hud.hidpi.help", default: "Toggle native Retina HiDPI vs 1x logical scaling"))
 
                 HUDIconButton(
                     systemName: "arrow.up.left.and.arrow.down.right",
-                    helpText: "Toggle Full Screen",
+                    helpText: L10n.tr("hud.fullscreen.help", default: "Toggle Full Screen"),
                     action: onToggleFullscreen
                 )
 
@@ -541,7 +582,7 @@ private struct SessionFloatingHUD: View {
                         .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
-                .help("Disconnect")
+                .help(L10n.tr("hud.disconnect.help", default: "Disconnect"))
             }
         }
         .padding(.horizontal, 12)
@@ -648,7 +689,7 @@ private struct MiniTelemetryBadge: View {
                 content
             }
             .buttonStyle(.plain)
-            .help("Click to expand/collapse codec details · ⌃⌥I to hide")
+            .help(L10n.tr("hud.miniStats.expandHelp", default: "Click to expand/collapse codec details · ⌃⌥I to hide"))
         } else {
             content
                 .allowsHitTesting(false)
@@ -708,7 +749,7 @@ private struct SessionOverlayContainer: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Hover top edge or press ⌃⌥H to show toolbar")
+                .help(L10n.tr("hud.reveal.help", default: "Hover top edge or press ⌃⌥H to show toolbar"))
             }
 
             // Corner mini telemetry pill (when enabled and main toolbar is hidden).
@@ -727,7 +768,7 @@ private struct SessionOverlayContainer: View {
             }
 
             if gameInput.isPointerLocked {
-                Text("Game Input Locked · ⌃⌥G to release")
+                Text(L10n.tr("hud.gameInputLocked", default: "Game Input Locked · ⌃⌥G to release"))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(HUDTheme.primaryText.opacity(0.90))
                     .padding(.horizontal, 10)
@@ -749,7 +790,7 @@ private struct SessionOverlayContainer: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.title2)
                         .foregroundStyle(HUDTheme.accent)
-                    Text("Connection Interrupted")
+                    Text(L10n.tr("session.interrupted.title", default: "Connection Interrupted"))
                         .font(.headline)
                         .foregroundStyle(HUDTheme.primaryText)
                     Text(reason)
@@ -758,9 +799,9 @@ private struct SessionOverlayContainer: View {
                         .multilineTextAlignment(.center)
                         .textSelection(.enabled)
                     HStack(spacing: 10) {
-                        Button("Close", action: onDisconnect)
+                        Button(L10n.tr("common.close", default: "Close"), action: onDisconnect)
                             .buttonStyle(.bordered)
-                        Button("Reconnect", action: onReconnect)
+                        Button(L10n.tr("session.reconnect", default: "Reconnect"), action: onReconnect)
                             .buttonStyle(.borderedProminent)
                             .tint(HUDTheme.accent)
                     }
