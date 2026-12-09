@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.8.1-D48752" alt="v0.8.1"></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.8.2-D48752" alt="v0.8.2"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-444444?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-%26%20Intel-444444" alt="Apple Silicon and Intel">
   <a href="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml"><img src="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml/badge.svg" alt="Source checks"></a>
@@ -42,12 +42,12 @@ MacRemote brings full **two-way standard RDP** to macOS in a single self-contain
 
 ## Get started
 
-**Latest release: [v0.8.1](https://github.com/ahang39/MacRemote/releases/tag/v0.8.1)** · macOS 14 or newer.
+**Latest release: [v0.8.2](https://github.com/ahang39/MacRemote/releases/tag/v0.8.2)** · macOS 14 or newer.
 
 | Your Mac | Download |
 | --- | --- |
-| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.1/MacRemote-v0.8.1-macos-arm64.dmg)** |
-| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.1/MacRemote-v0.8.1-macos-x86_64.dmg)** |
+| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.2/MacRemote-v0.8.2-macos-arm64.dmg)** |
+| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.8.2/MacRemote-v0.8.2-macos-x86_64.dmg)** |
 
 1. Open the DMG and drag **MacRemote.app** into **Applications**.
 2. **To share this Mac:** grant **Screen & System Audio Recording** when prompted, turn on the server toggle (default **TCP 3389**), and connect from Windows via `mstsc /prompt /v:MAC_IP:3389` using your Mac account credentials.
@@ -58,7 +58,7 @@ For diagnostics when Windows `mstsc` does not prompt, use `python3 tools/make-ms
 These packages use a **fixed self-signed release certificate (`Ahang Open Source Release Signing`)** and are **not notarized**. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway**. When upgrading from earlier `v0.2.x` ad-hoc builds, macOS may ask you to remove and re-grant **Screen & System Audio Recording** (and **Accessibility**) once because the signing identity changed; updates signed with the same release certificate keep a consistent identity. Connect over a trusted private network or VPN; do not expose TCP 3389 directly to the Internet.
 
 > [!NOTE]
-> The [v0.8.1 release](https://github.com/ahang39/MacRemote/releases/tag/v0.8.1) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
+> The [v0.8.2 release](https://github.com/ahang39/MacRemote/releases/tag/v0.8.2) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
 
 ## Native RDP Client (`Connect`)
 
@@ -148,6 +148,8 @@ Read the [architecture](docs/ARCHITECTURE.md), [technical decisions](docs/adr/),
 The menu-bar server uses an automatic virtual-screen fallback **only when macOS has no online display**. Existing physical monitors and BetterDisplay-created virtual monitors are reused and never recreated or disconnected. For command-line use, add `--headless` to `macremote serve`; the default fallback size is `1920x1080`, or your saved RDP output size.
 
 ## Build from source
+
+**v0.8.2 updates:** Added UI localization in 11 languages, native text editing shortcuts, saved-computer editing and confirmed deletion, opt-in connection saving, duplicate detection, and credential-safe `.rdp` imports with IPv6 endpoint formatting.
 
 **v0.8.1 fix:** Correct bundled OpenSSL legacy provider dependencies to restore Windows NLA authentication, including FRP-forwarded connections ([#2](https://github.com/ahang39/MacRemote/issues/2)). Added MD4/RC4 runtime self-tests and release signing checks.
 
