@@ -327,7 +327,7 @@ private struct StandaloneQuickConnectView: View {
     @ObservedObject var model: StandaloneQuickConnectModel
     let onConnect: (ClientLaunchPayload) -> Void
 
-    private let accent = Color(red: 0.831, green: 0.529, blue: 0.322)
+    private let accent = Color(red: 0.98, green: 0.50, blue: 0.20)
 
     init(
         initialHost: String,
@@ -347,8 +347,20 @@ private struct StandaloneQuickConnectView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.tr("client.quickConnect.title", default: "Connect to Remote Computer"))
-                .font(.headline)
+            HStack(spacing: 11) {
+                Image(systemName: "desktopcomputer")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(LinearGradient(colors: [accent, accent.opacity(0.72)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .shadow(color: accent.opacity(0.35), radius: 6, y: 2)
+                    .accessibilityHidden(true)
+                Text(L10n.tr("client.quickConnect.title", default: "Connect to Remote Computer"))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+            }
+            .padding(.bottom, 4)
 
             TextField(L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"), text: $model.address)
                 .textFieldStyle(.roundedBorder)
@@ -382,7 +394,7 @@ private struct StandaloneQuickConnectView: View {
                 .textFieldStyle(.roundedBorder)
 
             Text(model.accountType.helperHint)
-                .font(.caption2)
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 
             Picker(L10n.tr("tab.mode", default: "Mode"), selection: $model.mode) {
@@ -395,12 +407,12 @@ private struct StandaloneQuickConnectView: View {
             Text(model.mode == .high
                  ? L10n.tr("client.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · native HiDPI")
                  : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
-                .font(.caption)
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
 
             if let errorText = model.errorText {
                 Text(errorText)
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundStyle(.red)
             }
 
@@ -412,8 +424,9 @@ private struct StandaloneQuickConnectView: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(18)
-        .frame(width: 360)
+        .controlSize(.large)
+        .padding(22)
+        .frame(width: 380)
     }
 
     private func connect() {
