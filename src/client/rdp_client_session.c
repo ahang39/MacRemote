@@ -1,3 +1,4 @@
+#define __STDC_WANT_LIB_EXT1__ 1
 #include "rdp_client_session.h"
 #include "rdp_client_audio.h"
 #include "rdp_client_clipboard.h"
@@ -23,7 +24,6 @@
 #include <freerdp/client/cliprdr.h>
 #include <freerdp/client/cmdline.h>
 #include <freerdp/client/disp.h>
-#include <freerdp/client/file.h>
 #include <freerdp/client/rdpgfx.h>
 #include <freerdp/error.h>
 #include <freerdp/freerdp.h>
@@ -57,7 +57,14 @@ struct MRClientSession {
     char *username;
     char *domain;
     char *password;
-    char *rdpFilePath;
+    char *gatewayHostname;
+    uint16_t gatewayPort;
+    uint32_t gatewayUsageMethod;
+    int32_t gatewayCredentialsSource;
+    bool gatewayUseSameCredentials;
+    char *gatewayAccessToken;
+    bool disableClipboard;
+    bool disableAudioPlayback;
     char *trustedCertFingerprint;
 
     uint32_t requestedWidth;
@@ -628,8 +635,15 @@ static DWORD verify_cert_common(
     UINT16 port,
     const char *commonName,
     const char *fingerprint,
-    bool isChanged) {
+    bool isChanged,
+    DWORD flags) {
     if (!instance || !instance->context) return 0;
+    // Gateway trust is provided by normal TLS CA/hostname validation. Never
+    // accept an untrusted gateway using the target's saved TOFU fingerprint.
+    if (flags & VERIFY_CERT_FLAG_GATEWAY) {
+        client_diag_log("gateway certificate verification rejected changed=%d", isChanged);
+        return 0;
+    }
     MRFreeRDPContext *mctx = (MRFreeRDPContext *)instance->context;
     MRClientSession *s = mctx->session;
 
@@ -674,8 +688,7 @@ static DWORD on_verify_certificate_ex(
     DWORD flags) {
     (void)subject;
     (void)issuer;
-    (void)flags;
-    return verify_cert_common(instance, host, port, commonName, fingerprint, false);
+    return verify_cert_common(instance, host, port, commonName, fingerprint, false, flags);
 }
 
 static DWORD on_verify_changed_certificate_ex(
@@ -695,8 +708,78 @@ static DWORD on_verify_changed_certificate_ex(
     (void)oldSubject;
     (void)oldIssuer;
     (void)oldFingerprint;
-    (void)flags;
-    return verify_cert_common(instance, host, port, commonName, newFingerprint, true);
+    return verify_cert_common(instance, host, port, commonName, newFingerprint, true, flags);
+}
+
+static bool configure_gateway_settings(const MRClientSession *s, rdpSettings *settings) {
+    /* The original external file is intentionally never read here. */
+    if (s->gatewayHostname && s->gatewayHostname[0]) {
+        if (s->gatewayUsageMethod != 1 || s->gatewayPort == 0) return false;
+        const bool portal = s->gatewayCredentialsSource == 5;
+        const bool hasToken = s->gatewayAccessToken && s->gatewayAccessToken[0];
+        if (portal != hasToken || (portal && s->gatewayUseSameCredentials)) return false;
+        if (!portal && (!s->gatewayUseSameCredentials ||
+            (s->gatewayCredentialsSource != -1 && s->gatewayCredentialsSource != 0 &&
+             s->gatewayCredentialsSource != 4))) return false;
+        if (!freerdp_settings_set_string(settings, FreeRDP_GatewayHostname, s->gatewayHostname) ||
+            !freerdp_settings_set_uint32(settings, FreeRDP_GatewayPort, s->gatewayPort) ||
+            !freerdp_set_gateway_usage_method(settings, s->gatewayUsageMethod) ||
+            !freerdp_settings_get_bool(settings, FreeRDP_GatewayEnabled) ||
+            !freerdp_settings_set_bool(settings, FreeRDP_GatewayUseSameCredentials, s->gatewayUseSameCredentials)) return false;
+        if (s->gatewayCredentialsSource >= 0 &&
+            !freerdp_settings_set_uint32(settings, FreeRDP_GatewayCredentialsSource,
+                                         (UINT32)s->gatewayCredentialsSource)) return false;
+        if (portal) {
+            // PAA uses the HTTP gateway transport. Do not fall back to RPC
+            // or send the desktop password as a gateway credential.
+            if (!freerdp_settings_set_string(settings, FreeRDP_GatewayAccessToken, s->gatewayAccessToken) ||
+                !freerdp_settings_set_bool(settings, FreeRDP_GatewayHttpTransport, TRUE) ||
+                !freerdp_settings_set_bool(settings, FreeRDP_GatewayRpcTransport, FALSE) ||
+                !freerdp_settings_set_bool(settings, FreeRDP_GatewayArmTransport, FALSE)) return false;
+        }
+        client_diag_log("gateway enabled=1 port=%u credential_source=%d portal_authorized=%d",
+                        (unsigned)s->gatewayPort, s->gatewayCredentialsSource, hasToken);
+    } else if (s->gatewayUsageMethod != 0 || s->gatewayAccessToken) {
+        return false;
+    }
+
+    return true;
+}
+
+bool mr_client_gateway_self_test(void) {
+    // No network, filesystem handoff, actual portal credential or user password.
+    rdpSettings *settings = freerdp_settings_new(0);
+    if (!settings) return false;
+    MRClientSession session = {0};
+    session.gatewayCredentialsSource = -1;
+    bool ok = configure_gateway_settings(&session, settings) &&
+              !freerdp_settings_get_bool(settings, FreeRDP_GatewayEnabled);
+    freerdp_settings_free(settings);
+
+    settings = freerdp_settings_new(0);
+    if (!settings) return false;
+    session.gatewayHostname = "gateway.example.com";
+    session.gatewayPort = 443;
+    session.gatewayUsageMethod = 1;
+    session.gatewayCredentialsSource = 5;
+    ok = ok && !configure_gateway_settings(&session, settings); // missing authorization
+    session.gatewayAccessToken = "synthetic-fixture";
+    ok = ok && configure_gateway_settings(&session, settings) &&
+        freerdp_settings_get_bool(settings, FreeRDP_GatewayEnabled) &&
+        !freerdp_settings_get_bool(settings, FreeRDP_GatewayBypassLocal) &&
+        freerdp_settings_get_bool(settings, FreeRDP_GatewayHttpTransport) &&
+        !freerdp_settings_get_bool(settings, FreeRDP_GatewayRpcTransport) &&
+        !freerdp_settings_get_bool(settings, FreeRDP_GatewayUseSameCredentials) &&
+        freerdp_settings_get_uint32(settings, FreeRDP_GatewayCredentialsSource) == 5 &&
+        freerdp_settings_get_uint32(settings, FreeRDP_GatewayPort) == 443;
+    session.gatewayUsageMethod = 3;
+    ok = ok && !configure_gateway_settings(&session, settings);
+    session.gatewayUsageMethod = 1;
+    session.gatewayUseSameCredentials = true;
+    ok = ok && !configure_gateway_settings(&session, settings);
+    freerdp_settings_free(settings);
+    if (ok) puts("MACREMOTE_CLIENT_GATEWAY_SELF_TEST=PASS");
+    return ok;
 }
 
 static bool configure_instance_settings(
@@ -707,15 +790,7 @@ static bool configure_instance_settings(
     rdpSettings *settings = instance->context->settings;
     MRClientProfileSpec spec = mr_client_profile_spec(mode);
 
-    /* Load optional .rdp file first; explicit session fields override it below. */
-    if (s->rdpFilePath && s->rdpFilePath[0] != '\0') {
-        rdpFile *file = freerdp_client_rdp_file_new();
-        if (!file) return false;
-        BOOL parsed = freerdp_client_parse_rdp_file_ex(file, s->rdpFilePath, nullptr);
-        BOOL populated = parsed && freerdp_client_populate_settings_from_rdp_file(file, settings);
-        freerdp_client_rdp_file_free(file);
-        if (!populated) return false;
-    }
+    if (!configure_gateway_settings(s, settings)) return false;
 
     if (s->host) {
         if (!freerdp_settings_set_string(settings, FreeRDP_ServerHostname, s->host)) return false;
@@ -804,8 +879,12 @@ static bool configure_instance_settings(
     (void)freerdp_settings_set_uint32(settings, FreeRDP_AutoReconnectMaxRetries, 3);
 
     /* Clipboard + macOS low-latency audio playback. */
-    if (!freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, TRUE)) return false;
-    if (!mr_client_audio_configure(settings, mode == MR_CLIENT_BANDWIDTH_LOW)) return false;
+    if (!freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, !s->disableClipboard)) return false;
+    if (s->disableAudioPlayback) {
+        if (!freerdp_settings_set_bool(settings, FreeRDP_AudioPlayback, FALSE) ||
+            !freerdp_settings_set_bool(settings, FreeRDP_AudioCapture, FALSE) ||
+            !freerdp_settings_set_bool(settings, FreeRDP_RemoteConsoleAudio, FALSE)) return false;
+    } else if (!mr_client_audio_configure(settings, mode == MR_CLIENT_BANDWIDTH_LOW)) return false;
 
     return true;
 }
@@ -908,7 +987,10 @@ static void *session_worker_main(void *arg) {
                 sleep_interruptible_ms(s, 1000u * (uint32_t)autoReconnectAttempts);
                 continue;
             }
-            emit_state(s, MR_CLIENT_STATE_FAILED, errStr ? errStr : "Connection failed");
+            emit_state(s, MR_CLIENT_STATE_FAILED,
+                s->gatewayCredentialsSource == 5
+                    ? "Portal connection failed. Reopen the connection from the portal."
+                    : (errStr ? errStr : "Connection failed"));
             break;
         }
 
@@ -1014,7 +1096,10 @@ static void *session_worker_main(void *arg) {
             continue;
         }
 
-        emit_state(s, MR_CLIENT_STATE_FAILED, discStr ? discStr : "Session disconnected");
+        emit_state(s, MR_CLIENT_STATE_FAILED,
+            s->gatewayCredentialsSource == 5
+                ? "Portal connection failed. Reopen the connection from the portal."
+                : (discStr ? discStr : "Session disconnected"));
         break;
     }
 
@@ -1049,7 +1134,14 @@ MRClientSession *mr_client_session_create(
     s->username = dup_str(config->username);
     s->domain = dup_str(config->domain);
     s->password = dup_str(config->password);
-    s->rdpFilePath = dup_str(config->rdpFilePath);
+    s->gatewayHostname = dup_str(config->gatewayHostname);
+    s->gatewayPort = config->gatewayPort;
+    s->gatewayUsageMethod = config->gatewayUsageMethod;
+    s->gatewayCredentialsSource = config->gatewayCredentialsSource;
+    s->gatewayUseSameCredentials = config->gatewayUseSameCredentials;
+    s->gatewayAccessToken = dup_str(config->gatewayAccessToken);
+    s->disableClipboard = config->disableClipboard;
+    s->disableAudioPlayback = config->disableAudioPlayback;
     s->trustedCertFingerprint = dup_str(config->trustedCertFingerprint);
     s->requestedWidth = config->initialWidth > 0 ? config->initialWidth : 1280;
     s->requestedHeight = config->initialHeight > 0 ? config->initialHeight : 800;
@@ -1138,7 +1230,12 @@ void mr_client_session_destroy(MRClientSession *session) {
     free(session->host);
     free(session->username);
     free(session->domain);
-    free(session->rdpFilePath);
+    free(session->gatewayHostname);
+    if (session->gatewayAccessToken) {
+        size_t len = strlen(session->gatewayAccessToken);
+        (void)memset_s(session->gatewayAccessToken, len, 0, len);
+        free(session->gatewayAccessToken);
+    }
     free(session->trustedCertFingerprint);
 
     mr_client_gfx_destroy(session->gfx);

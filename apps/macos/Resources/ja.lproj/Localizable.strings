@@ -239,3 +239,8 @@
 "connect.editingComputer" = "%@ を編集中";
 "connect.unsavedEdit" = "未保存の編集";
 "connect.error.duplicateProfile" = "このホストとアカウントは別の保存済みコンピュータで既に使用されています。";
+"external.gateway.connectionError" = "接続設定が変更されたか、認証がありません。元の RDP リンクまたはファイルを再度開いてください。";
+"external.gateway.portal" = "ポータル認証 · このセッションのみ";
+"external.gateway.sameCredentials" = "ゲートウェイとリモートホストに同じ資格情報を使用";
+"external.gateway.unsupported" = "未対応のゲートウェイ設定、またはポータル認証がありません。";
+"session.error.portalConnectionFailed" = "ポータル接続に失敗しました。ポータルから再接続してください。";

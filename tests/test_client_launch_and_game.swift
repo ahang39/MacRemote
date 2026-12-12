@@ -54,10 +54,45 @@ struct TestClientLaunchAndGame {
         check(fileReq?.driveRedirectionRequested == false, "Empty drivestoredirect is false")
 
         let savedProfiles = [
-            ClientConnectionProfile(host: "198.51.100.77", port: 3389, username: "tester"),
+            ClientConnectionProfile(host: "198.51.100.77", port: 3389, domain: "DEMO", username: "tester"),
         ]
         check(RDPLaunchRouter.isWhitelisted(fileReq!, profiles: savedProfiles) != nil, "Whitelisted host matched")
         check(RDPLaunchRouter.isWhitelisted(parsed!, profiles: savedProfiles) == nil, "Unknown host not whitelisted")
+
+        // RD Gateway: public synthetic fixture, never an actual session credential.
+        let gatewayURI = "rdp://full%20address=s:desktop.example.com&server%20port=i:3391&gatewayhostname=s:GW.example.com:444&gatewaycredentialssource=i:5&gatewayprofileusagemethod=i:1&gatewayusagemethod=i:1&gatewayaccesstoken=s:fixture%2Bvalue%3D"
+        let portal = RDPLaunchRouter.parseURIString(gatewayURI)!
+        check(portal.canConnect, "Explicit portal gateway supported")
+        check(portal.port == 3391 && portal.gateway?.port == 444, "Separate target and gateway ports")
+        check(portal.gatewayHostname == "gw.example.com", "Gateway canonicalized")
+        check(portal.credentials.gatewayAccessToken == "fixture+value=", "Preserve decoded opaque value")
+        let portalProfile = ClientConnectionProfile(host: portal.host, port: portal.port, gateway: portal.gateway)
+        let portalPayload = ClientLaunchPayload(profile: portalProfile, password: "")
+        let json = String(data: try JSONEncoder().encode(portalPayload), encoding: .utf8)!
+        check(!json.contains("fixture") && !json.contains("gatewayAccessToken"), "No runtime credential in handoff")
+        check(RDPLaunchRouter.isWhitelisted(portal, profiles: [portalProfile]) != nil, "Exact route trusted")
+        let direct = ClientConnectionProfile(host: portal.host, port: portal.port)
+        check(RDPLaunchRouter.isWhitelisted(portal, profiles: [direct]) == nil, "Direct trust cannot authorize gateway")
+        let differentPort = RDPLaunchRouter.parseURIString(gatewayURI.replacingOccurrences(of: ":444", with: ":445"))!
+        check(RDPLaunchRouter.isWhitelisted(differentPort, profiles: [portalProfile]) == nil, "Gateway port changes require confirmation")
+        let noToken = RDPLaunchRouter.parseURIString(gatewayURI.components(separatedBy: "&gatewayaccesstoken=").first!)!
+        check(!noToken.canConnect, "Missing portal credential fails closed")
+        let unsupported = RDPLaunchRouter.parseURIString(gatewayURI.replacingOccurrences(of: "gatewayusagemethod=i:1", with: "gatewayusagemethod=i:3"))!
+        check(!unsupported.canConnect, "Unsupported gateway usage never silently connects direct")
+        check(RDPLaunchRouter.parseURIString(gatewayURI + "&gatewayhostname=s:other.example.com") == nil,
+              "Reject duplicate routing fields")
+        let directExplicit = RDPLaunchRouter.parseURIString("rdp://full%20address=s:desktop.example.com:3389&server%20port=i:3391&gatewayhostname=s:gw.example.com&gatewayusagemethod=i:0")!
+        check(directExplicit.port == 3389 && directExplicit.gateway == nil && directExplicit.canConnect,
+              "Explicit target port and direct mode preserved")
+        let sameCredentials = RDPLaunchRouter.parseURIString("rdp://full%20address=s:desktop.example.com&gatewayhostname=s:gw.example.com&gatewayusagemethod=i:1&gatewaycredentialssource=i:0&promptcredentialonce=i:1")!
+        check(sameCredentials.canConnect && sameCredentials.gateway?.useSameCredentials == true,
+              "Only explicitly authorized same-credential gateway supported")
+        let gatewayFile = tmpDir.appendingPathComponent("gateway.rdp")
+        try "full address:s:desktop.example.com\r\nserver port:i:3391\r\ngatewayhostname:s:gw.example.com\r\ngatewayusagemethod:i:1\r\ngatewaycredentialssource:i:5\r\ngatewayaccesstoken:s:fixture+value=\r\n".write(to: gatewayFile, atomically: true, encoding: .utf8)
+        let gatewayFileRequest = RDPLaunchRouter.parseRDPFile(at: gatewayFile)!
+        check(gatewayFileRequest.canConnect && gatewayFileRequest.port == 3391 &&
+              gatewayFileRequest.gateway?.port == 443, "File route and default gateway port")
+        check(ClientEndpointParser.previewRDPFile(at: gatewayFile)?.port == 3391, "File preview uses same target port")
 
         // 5. Verify ClientApp Info.plist does NOT register ms-rd or ms-avd
         let plistPath = CommandLine.arguments.count > 1

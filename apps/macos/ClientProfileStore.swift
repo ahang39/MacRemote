@@ -69,6 +69,32 @@ enum ClientAccountType: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// Non-secret, explicitly authorized RD Gateway routing configuration.
+struct GatewayConfiguration: Codable, Equatable {
+    let hostname: String
+    let port: UInt16
+    let usageMethod: UInt32
+    let profileUsageMethod: UInt32?
+    let credentialsSource: UInt32?
+    let useSameCredentials: Bool
+
+    var endpointLabel: String {
+        let host = hostname.contains(":") ? "[\(hostname)]" : hostname
+        return port == 443 ? host : "\(host):\(port)"
+    }
+
+    var requiresPortal: Bool { credentialsSource == 5 }
+    var isSupported: Bool {
+        !hostname.isEmpty && port > 0 && usageMethod == 1 &&
+        hostname.rangeOfCharacter(from: .whitespacesAndNewlines) == nil &&
+        hostname.rangeOfCharacter(from: .controlCharacters) == nil &&
+        hostname.rangeOfCharacter(from: CharacterSet(charactersIn: "/@\\?#&=")) == nil &&
+        (profileUsageMethod == nil || profileUsageMethod == 1) &&
+        (requiresPortal ? !useSameCredentials :
+            (credentialsSource == nil || credentialsSource == 0 || credentialsSource == 4) && useSameCredentials)
+    }
+}
+
 struct ClientConnectionProfile: Codable, Identifiable, Equatable {
     var id: UUID
     var name: String
@@ -79,6 +105,7 @@ struct ClientConnectionProfile: Codable, Identifiable, Equatable {
     var bandwidthMode: BandwidthMode
     var trustedCertFingerprint: String?
     var rdpFilePath: String?
+    var gateway: GatewayConfiguration?
     var lastUsedAt: Date?
 
     init(
@@ -91,6 +118,7 @@ struct ClientConnectionProfile: Codable, Identifiable, Equatable {
         bandwidthMode: BandwidthMode = .high,
         trustedCertFingerprint: String? = nil,
         rdpFilePath: String? = nil,
+        gateway: GatewayConfiguration? = nil,
         lastUsedAt: Date? = nil
     ) {
         self.id = id
@@ -102,6 +130,7 @@ struct ClientConnectionProfile: Codable, Identifiable, Equatable {
         self.bandwidthMode = bandwidthMode
         self.trustedCertFingerprint = trustedCertFingerprint
         self.rdpFilePath = rdpFilePath
+        self.gateway = gateway
         self.lastUsedAt = lastUsedAt
     }
 
@@ -140,6 +169,7 @@ struct ClientConnectionProfile: Codable, Identifiable, Equatable {
             username: username, bandwidthMode: bandwidthMode,
             trustedCertFingerprint: sameEndpoint ? trustedCertFingerprint : nil,
             rdpFilePath: sameEndpoint || rdpFilePath != self.rdpFilePath ? rdpFilePath : nil,
+            gateway: sameEndpoint && rdpFilePath == self.rdpFilePath ? gateway : nil,
             lastUsedAt: lastUsedAt
         )
     }
@@ -156,6 +186,9 @@ struct ClientLaunchPayload: Codable, Equatable {
     var bandwidthMode: BandwidthMode
     var trustedCertFingerprint: String?
     var rdpFilePath: String?
+    var gateway: GatewayConfiguration?
+    var redirectClipboard: Bool?
+    var audioLocalPlayback: Bool?
 
     init(
         profile: ClientConnectionProfile,
@@ -171,11 +204,14 @@ struct ClientLaunchPayload: Codable, Equatable {
         self.bandwidthMode = profile.bandwidthMode
         self.trustedCertFingerprint = profile.trustedCertFingerprint
         self.rdpFilePath = profile.rdpFilePath
+        self.gateway = profile.gateway
+        self.redirectClipboard = nil
+        self.audioLocalPlayback = nil
     }
 }
 
 enum ClientEndpointParser {
-    static func parseAddress(_ raw: String) -> (host: String, port: UInt16)? {
+    static func parseAddress(_ raw: String, defaultPort: UInt16 = 3389) -> (host: String, port: UInt16)? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -186,7 +222,7 @@ enum ClientEndpointParser {
             guard !host.isEmpty else { return nil }
             let rest = trimmed[trimmed.index(after: closeIdx)...]
             if rest.isEmpty {
-                return (host, 3389)
+                return (host, defaultPort)
             }
             guard rest.hasPrefix(":"),
                   let port = UInt16(rest.dropFirst()),
@@ -212,9 +248,9 @@ enum ClientEndpointParser {
         }
         if colonCount > 1 {
             // Bare IPv6 address without port
-            return (trimmed, 3389)
+            return (trimmed, defaultPort)
         }
-        return (trimmed, 3389)
+        return (trimmed, defaultPort)
     }
 
     static func splitUserAndDomain(_ rawUser: String, explicitDomain: String) -> (domain: String, user: String) {
@@ -247,6 +283,8 @@ enum ClientEndpointParser {
             text = String(data: data, encoding: .utf8) ?? ""
         }
         var rawHost = ""
+        var alternateHost = ""
+        var serverPort: UInt16 = 3389
         var rawUser = ""
         var rawDomain = ""
         for line in text.components(separatedBy: .newlines) {
@@ -259,6 +297,11 @@ enum ClientEndpointParser {
             switch key {
             case "full address":
                 rawHost = val
+            case "alternate full address":
+                alternateHost = val
+            case "server port":
+                guard let port = UInt16(val), port > 0 else { return nil }
+                serverPort = port
             case "username":
                 rawUser = val
             case "domain":
@@ -267,7 +310,7 @@ enum ClientEndpointParser {
                 break
             }
         }
-        guard let parsed = parseAddress(rawHost) else { return nil }
+        guard let parsed = parseAddress(rawHost.isEmpty ? alternateHost : rawHost, defaultPort: serverPort) else { return nil }
         let identity = splitUserAndDomain(rawUser, explicitDomain: rawDomain)
         return RDPFilePreview(
             host: parsed.host,

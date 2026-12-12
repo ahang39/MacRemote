@@ -2,6 +2,12 @@ import AppKit
 import Foundation
 import SwiftUI
 
+// Session-only data; never part of Codable profiles or launch handoffs.
+struct SessionCredentials: Equatable {
+    let gatewayAccessToken: String?
+    static let empty = SessionCredentials(gatewayAccessToken: nil)
+}
+
 struct ExternalRDPRequest: Equatable {
     var sourceLabel: String
     var rdpFilePath: String?
@@ -9,7 +15,13 @@ struct ExternalRDPRequest: Equatable {
     var port: UInt16
     var domain: String
     var username: String
-    var gatewayHostname: String
+    var gateway: GatewayConfiguration?
+    var credentials: SessionCredentials
+    var gatewayHostname: String { gateway?.hostname ?? "" }
+    var canConnect: Bool {
+        guard let gateway else { return credentials.gatewayAccessToken == nil }
+        return gateway.isSupported && (gateway.requiresPortal == (credentials.gatewayAccessToken != nil))
+    }
     var remoteApplicationMode: Bool
     var driveRedirectionRequested: Bool
     var clipboardRedirectionRequested: Bool
@@ -43,8 +55,8 @@ enum RDPLaunchRouter {
             for token in body.split(separator: "&", omittingEmptySubsequences: true) {
                 let pair = token.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 guard pair.count == 2 else { continue }
-                let rawKey = String(pair[0]).removingPercentEncoding ?? String(pair[0])
-                let rawVal = String(pair[1]).removingPercentEncoding ?? String(pair[1])
+                guard let rawKey = String(pair[0]).removingPercentEncoding,
+                      let rawVal = String(pair[1]).removingPercentEncoding else { return nil }
                 let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let value: String
                 if rawVal.count >= 2 {
@@ -58,7 +70,8 @@ enum RDPLaunchRouter {
                 } else {
                     value = rawVal
                 }
-                fields[key] = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard fields[key] == nil else { return nil }
+                fields[key] = key == "gatewayaccesstoken" ? value : value.trimmingCharacters(in: .whitespacesAndNewlines)
             }
         } else if let url = URL(string: trimmed) {
             // Simple fallback: rdp://[user@]host[:port]
@@ -89,14 +102,14 @@ enum RDPLaunchRouter {
 
         var fields: [String: String] = [:]
         for line in text.components(separatedBy: .newlines) {
-            let cleaned = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "\u{FEFF}"))
+            let cleaned = line.trimmingCharacters(in: CharacterSet(charactersIn: "\u{FEFF}"))
             if cleaned.isEmpty || cleaned.hasPrefix("#") || cleaned.hasPrefix(";") { continue }
             let parts = cleaned.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
             guard parts.count == 3 else { continue }
             let key = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
-            let val = parts[2].trimmingCharacters(in: .whitespaces)
-            fields[key] = val
+            guard fields[key] == nil else { return nil }
+            let val = String(parts[2])
+            fields[key] = key == "gatewayaccesstoken" ? val : val.trimmingCharacters(in: .whitespaces)
         }
         return buildRequest(fields: fields, sourceLabel: url.lastPathComponent, rdpFilePath: url.path)
     }
@@ -105,10 +118,14 @@ enum RDPLaunchRouter {
         _ request: ExternalRDPRequest,
         profiles: [ClientConnectionProfile]
     ) -> ClientConnectionProfile? {
-        profiles.first { profile in
+        let matches = profiles.filter { profile in
             profile.host.caseInsensitiveCompare(request.host) == .orderedSame &&
-            profile.port == request.port
+            profile.port == request.port &&
+            profile.rdpFilePath == nil && profile.gateway == request.gateway &&
+            (request.username.isEmpty || profile.username.caseInsensitiveCompare(request.username) == .orderedSame) &&
+            (request.domain.isEmpty || profile.domain.caseInsensitiveCompare(request.domain) == .orderedSame)
         }
+        return matches.count == 1 ? matches.first : nil
     }
 
     private static func buildRequest(
@@ -117,13 +134,53 @@ enum RDPLaunchRouter {
         rdpFilePath: String?
     ) -> ExternalRDPRequest? {
         let rawAddr = fields["full address"] ?? fields["alternate full address"] ?? ""
-        guard let parsed = ClientEndpointParser.parseAddress(rawAddr) else { return nil }
+        let defaultPort: UInt16
+        if let value = fields["server port"] {
+            guard let p = UInt16(value), p > 0 else { return nil }
+            defaultPort = p
+        } else { defaultPort = 3389 }
+        guard let parsed = ClientEndpointParser.parseAddress(rawAddr, defaultPort: defaultPort),
+              parsed.host.rangeOfCharacter(from: .controlCharacters) == nil,
+              parsed.host.rangeOfCharacter(from: CharacterSet(charactersIn: "/@\\?#&=")) == nil else { return nil }
 
         let identity = ClientEndpointParser.splitUserAndDomain(
             fields["username"] ?? "",
             explicitDomain: fields["domain"] ?? ""
         )
-        let gwHost = (fields["gatewayhostname"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let gwHost = fields["gatewayhostname"] ?? ""
+        let accessToken = fields["gatewayaccesstoken"].flatMap { $0.isEmpty ? nil : $0 }
+        if let accessToken, accessToken.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) { return nil }
+        let usage = fields["gatewayusagemethod"].flatMap { UInt32($0) }
+        let profileUsage = fields["gatewayprofileusagemethod"].flatMap { UInt32($0) }
+        let source = fields["gatewaycredentialssource"].flatMap { UInt32($0) }
+        if fields["gatewayusagemethod"] != nil && usage == nil { return nil }
+        if fields["gatewayprofileusagemethod"] != nil && profileUsage == nil { return nil }
+        if fields["gatewaycredentialssource"] != nil && source == nil { return nil }
+        if let prompt = fields["promptcredentialonce"], prompt != "0" && prompt != "1" { return nil }
+
+        let gateway: GatewayConfiguration?
+        if usage == 0 {
+            guard accessToken == nil else { return nil }
+            gateway = nil
+        } else if gwHost.isEmpty {
+            guard usage == nil, accessToken == nil, source == nil else { return nil }
+            gateway = nil
+        } else {
+            let gatewayPort: UInt16
+            if let value = fields["gatewayport"] {
+                guard let p = UInt16(value), p > 0 else { return nil }
+                gatewayPort = p
+            } else { gatewayPort = 443 }
+            guard let address = ClientEndpointParser.parseAddress(gwHost, defaultPort: gatewayPort),
+                  !address.host.contains("/"), !address.host.contains("@"),
+                  !address.host.contains("\\"), !address.host.contains("?"),
+                  !address.host.contains("#"), !address.host.contains("&"),
+                  !address.host.contains("="),
+                  address.host.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            gateway = GatewayConfiguration(hostname: address.host.lowercased(), port: address.port,
+                usageMethod: usage ?? 1, profileUsageMethod: profileUsage,
+                credentialsSource: source, useSameCredentials: fields["promptcredentialonce"] == "1")
+        }
         let rail = (fields["remoteapplicationmode"] ?? "0") == "1"
         let drives = !(fields["drivestoredirect"] ?? "").isEmpty && fields["drivestoredirect"] != "0"
         let clip = (fields["redirectclipboard"] ?? "1") != "0"
@@ -136,7 +193,8 @@ enum RDPLaunchRouter {
             port: parsed.port,
             domain: identity.domain,
             username: identity.user,
-            gatewayHostname: gwHost,
+            gateway: gateway,
+            credentials: SessionCredentials(gatewayAccessToken: accessToken),
             remoteApplicationMode: rail,
             driveRedirectionRequested: drives,
             clipboardRedirectionRequested: clip,
@@ -156,17 +214,17 @@ final class ExternalLaunchConfirmModel: ObservableObject {
     @Published var mode: BandwidthMode
     @Published var saveToWhitelist: Bool
 
-    init(request: ExternalRDPRequest, matchedProfile: ClientConnectionProfile?, storedPassword: String) {
+    init(request: ExternalRDPRequest, matchedProfile: ClientConnectionProfile?, storedPassword: String, prefill: ClientLaunchPayload? = nil) {
         self.request = request
         self.matchedProfile = matchedProfile
-        let resolvedDomain = request.domain.isEmpty ? (matchedProfile?.domain ?? "") : request.domain
-        let resolvedUser = request.username.isEmpty ? (matchedProfile?.username ?? "") : request.username
+        let resolvedDomain = prefill?.domain ?? (request.domain.isEmpty ? (matchedProfile?.domain ?? "") : request.domain)
+        let resolvedUser = prefill?.username ?? (request.username.isEmpty ? (matchedProfile?.username ?? "") : request.username)
         self.domain = resolvedDomain
         self.username = resolvedUser
         self.accountType = ClientAccountType.infer(domain: resolvedDomain, username: resolvedUser)
         self.password = storedPassword
-        self.mode = matchedProfile?.bandwidthMode ?? .high
-        self.saveToWhitelist = (matchedProfile != nil)
+        self.mode = prefill?.bandwidthMode ?? matchedProfile?.bandwidthMode ?? .high
+        self.saveToWhitelist = matchedProfile != nil && request.gateway == nil && request.rdpFilePath == nil
     }
 }
 
@@ -196,8 +254,19 @@ struct ExternalLaunchConfirmationView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 row(L10n.tr("external.row.host", default: "Host"), model.request.endpointLabel)
-                if !model.request.gatewayHostname.isEmpty {
-                    row(L10n.tr("external.row.rdGateway", default: "RD Gateway"), model.request.gatewayHostname)
+                if let gateway = model.request.gateway {
+                    row(L10n.tr("external.row.rdGateway", default: "RD Gateway"), gateway.endpointLabel)
+                    if gateway.requiresPortal {
+                        Text(L10n.tr("external.gateway.portal", default: "Portal authentication · Session only"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if gateway.useSameCredentials {
+                        Text(L10n.tr("external.gateway.sameCredentials", default: "Use the same credentials for the gateway and remote host"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if !model.request.canConnect {
+                    Text(L10n.tr("external.gateway.unsupported", default: "Unsupported gateway configuration or missing portal authorization."))
+                        .font(.caption).foregroundStyle(.red)
                 }
                 row(L10n.tr("external.row.localDrives", default: "Local drives"), model.request.driveRedirectionRequested
                     ? L10n.tr("external.row.drivesBlocked", default: "Requested by file · Blocked for safety")
@@ -281,12 +350,16 @@ struct ExternalLaunchConfirmationView: View {
                         username: identity.user,
                         bandwidthMode: model.mode,
                         trustedCertFingerprint: model.matchedProfile?.trustedCertFingerprint,
-                        rdpFilePath: model.request.rdpFilePath,
+                        gateway: model.request.gateway,
                         lastUsedAt: Date()
                     )
-                    onConfirm(ClientLaunchPayload(profile: profile, password: model.password), model.saveToWhitelist)
+                    var payload = ClientLaunchPayload(profile: profile, password: model.password)
+                    payload.redirectClipboard = model.request.clipboardRedirectionRequested
+                    payload.audioLocalPlayback = model.request.audioLocalPlayback
+                    onConfirm(payload, model.saveToWhitelist)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(!model.request.canConnect)
                 .tint(accent)
                 .keyboardShortcut(.defaultAction)
             }

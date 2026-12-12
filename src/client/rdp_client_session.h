@@ -45,7 +45,15 @@ typedef struct {
     const char *username;
     const char *domain;
     const char *password;
-    const char *rdpFilePath;            /* Optional .rdp file path */
+    /* Only resolved, user-authorized routing settings cross this boundary. */
+    const char *gatewayHostname;
+    uint16_t gatewayPort;
+    uint32_t gatewayUsageMethod;       /* 0=direct, 1=always gateway */
+    int32_t gatewayCredentialsSource;  /* -1=unspecified */
+    bool gatewayUseSameCredentials;
+    const char *gatewayAccessToken;    /* Session-only credential */
+    bool disableClipboard;
+    bool disableAudioPlayback;
     const char *trustedCertFingerprint; /* Optional pre-trusted SHA-256 fingerprint */
     uint32_t initialWidth;
     uint32_t initialHeight;
@@ -89,6 +97,8 @@ typedef struct MRClientSession MRClientSession;
 
 /* Verify the bundled authentication crypto without starting a session. */
 bool mr_client_crypto_self_test(void);
+/* Exercise native RD Gateway settings with synthetic, offline fixtures. */
+bool mr_client_gateway_self_test(void);
 
 /* Pure spec helper for both runtime configuration and unit tests. */
 MRClientProfileSpec mr_client_profile_spec(MRClientBandwidthMode mode);

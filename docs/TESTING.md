@@ -159,3 +159,38 @@ review. See [ADR-0007](adr/0007-native-macos-login.md).
 - Other release gates: H.264/AVC444, clipboard/IME, Karabiner-native input,
   correct certificate trust for Mac login credentials, signing/notarization,
   installer, real LAN load and long-running stability.
+
+
+## Client RD Gateway validation
+
+The client accepts the always-use RD Gateway route from standard RDP links
+and files, including FreeRDP's native PAA portal authentication and explicit
+same-credential gateway authentication. Unimplemented default-policy,
+automatic/bypass and separate-credential modes fail closed. Gateway TLS
+uses the system CA bundle when the bundled OpenSSL has no configured CA file;
+the remote desktop's saved certificate is never a gateway trust decision.
+
+The Swift launch-router regression and the bundled client self-test cover
+synthetic inputs, explicit/default target and gateway ports, duplicate routing
+fields, trusted route matching, missing portal authorization, native settings
+mapping and the separation of runtime credentials from Codable launch data.
+The client parses external files before confirmation; it does not pass the
+original file to FreeRDP after authorization. Unsupported external file
+settings are not applied, including device redirection and RemoteApp.
+Previously saved portal routes require a fresh portal launch after the session
+ends; the one-shot host-password handoff is unchanged.
+
+Before release, validate with an authorized RD Gateway and test host:
+
+| Check | Expected |
+|---|---|
+| Portal launch | User-approved route, normal gateway TLS, target authentication, desktop frame |
+| Gateway certificate rejection | No target trust or direct-connection fallback |
+| Changed gateway route | Fresh confirmation, no implicit reuse of saved credentials |
+| Credential lifetime | No portal credential in MacRemote-managed JSON, Keychain or logs |
+| Gateway reconnect and bandwidth switch | Real outcome reported; reopen portal if authorization is no longer valid |
+| Existing direct RDP and file import | Correct target/ports, existing display modes, clipboard/audio settings, no regression |
+
+Do not commit portal URLs, session credentials, private host names or raw
+authentication logs. A successful offline settings self-test is not an
+end-to-end gateway compatibility result.

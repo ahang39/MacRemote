@@ -239,3 +239,8 @@
 "connect.editingComputer" = "Изменение %@";
 "connect.unsavedEdit" = "Несохранённые изменения";
 "connect.error.duplicateProfile" = "Другой сохранённый компьютер уже использует этот хост и учётную запись.";
+"external.gateway.connectionError" = "Настройки подключения изменились или отсутствует авторизация. Откройте исходную ссылку или файл RDP повторно.";
+"external.gateway.portal" = "Аутентификация портала · Только этот сеанс";
+"external.gateway.sameCredentials" = "Использовать одни учётные данные для шлюза и удалённого узла";
+"external.gateway.unsupported" = "Неподдерживаемая конфигурация шлюза или отсутствует авторизация портала.";
+"session.error.portalConnectionFailed" = "Не удалось подключиться через портал. Повторите подключение из портала.";

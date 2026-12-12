@@ -981,6 +981,9 @@ final class ClientConnectViewModel: ObservableObject {
         }
         let identity = accountType.resolve(domain: domain, username: username)
         let existing = profiles.first {
+            // A manually entered direct route must not silently borrow a
+            // saved gateway profile's credentials or overwrite its routing.
+            $0.gateway == nil && $0.rdpFilePath == rdpFilePath &&
             $0.matchesIdentity(host: parsed.host, port: parsed.port,
                                domain: identity.domain, username: identity.user)
         }

@@ -239,3 +239,8 @@
 "connect.editingComputer" = "正在编辑 %@";
 "connect.unsavedEdit" = "未保存的编辑";
 "connect.error.duplicateProfile" = "已有另一台已保存的电脑使用相同的主机和账号。";
+"external.gateway.connectionError" = "连接配置已改变或缺少授权，请重新打开原始 RDP 链接或文件。";
+"external.gateway.portal" = "门户认证 · 仅当前会话";
+"external.gateway.sameCredentials" = "网关和远程主机使用相同凭据";
+"external.gateway.unsupported" = "不支持的网关配置或缺少门户授权。";
+"session.error.portalConnectionFailed" = "门户连接失败，请从门户重新发起连接。";

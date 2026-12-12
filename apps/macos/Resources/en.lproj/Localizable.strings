@@ -239,3 +239,8 @@
 "connect.editingComputer" = "Editing %@";
 "connect.unsavedEdit" = "Unsaved edit";
 "connect.error.duplicateProfile" = "Another saved computer already uses this host and account.";
+"external.gateway.connectionError" = "Connection settings changed or authorization is missing. Open the original RDP link or file again.";
+"external.gateway.portal" = "Portal authentication · Session only";
+"external.gateway.sameCredentials" = "Use the same credentials for the gateway and remote host";
+"external.gateway.unsupported" = "Unsupported gateway configuration or missing portal authorization.";
+"session.error.portalConnectionFailed" = "Portal connection failed. Reopen the connection from the portal.";

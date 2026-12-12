@@ -10,12 +10,18 @@ struct MacRemoteClientApp {
         if FileManager.default.isReadableFile(atPath: legacyURL.path) {
             setenv("OPENSSL_MODULES", modulesURL.path, 1)
         }
+        // Bundled OpenSSL's compiled-in default points to the build machine.
+        // Use the system CA bundle without disabling certificate verification.
+        let caPath = "/private/etc/ssl/cert.pem"
+        if getenv("SSL_CERT_FILE") == nil && FileManager.default.isReadableFile(atPath: caPath) {
+            setenv("SSL_CERT_FILE", caPath, 0)
+        }
     }
 
     @MainActor static func main() {
         configureBundledOpenSSLModules()
         if CommandLine.arguments.contains("--crypto-self-test") {
-            exit(mr_client_crypto_self_test() ? 0 : 1)
+            exit(mr_client_crypto_self_test() && mr_client_gateway_self_test() ? 0 : 1)
         }
         let app = NSApplication.shared
         let delegate = ClientAppDelegate()
@@ -26,7 +32,7 @@ struct MacRemoteClientApp {
 }
 
 @MainActor
-final class ClientAppDelegate: NSObject, NSApplicationDelegate {
+final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var controllers: [UUID: SessionWindowController] = [:]
     private var quickConnectWindow: NSWindow?
     private var confirmWindows: [UUID: NSWindow] = [:]
@@ -56,11 +62,11 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
             if url.scheme?.lowercased() == DefaultHandlerService.rdpScheme {
                 if let req = RDPLaunchRouter.parseURI(url) {
                     routeExternalRequest(req)
-                }
+                } else { showConnectionError() }
             } else if url.isFileURL && url.pathExtension.lowercased() == "rdp" {
                 if let req = RDPLaunchRouter.parseRDPFile(at: url) {
                     routeExternalRequest(req)
-                }
+                } else { showConnectionError() }
             }
         }
     }
@@ -111,18 +117,22 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func routeExternalRequest(_ request: ExternalRDPRequest) {
+    private func routeExternalRequest(_ request: ExternalRDPRequest, prefill: ClientLaunchPayload? = nil) {
         let profiles = profileStore.loadProfiles()
         let matched = RDPLaunchRouter.isWhitelisted(request, profiles: profiles)
-        let storedPassword = matched.flatMap { profileStore.loadPassword(for: $0.id) } ?? ""
+        let storedPassword = prefill?.password ?? matched.flatMap { profileStore.loadPassword(for: $0.id) } ?? ""
 
         // Non-whitelisted hosts, hosts requesting drive redirection, or missing credentials
         // ALWAYS require explicit user confirmation before any network/credential submission.
-        if let matched, !storedPassword.isEmpty, !request.driveRedirectionRequested {
+        if request.canConnect, request.rdpFilePath == nil,
+           let matched, matched.rdpFilePath == nil, !storedPassword.isEmpty, !request.driveRedirectionRequested {
             var updated = matched
             updated.lastUsedAt = Date()
             _ = try? profileStore.upsert(updated)
-            openSession(payload: ClientLaunchPayload(profile: updated, password: storedPassword))
+            var payload = ClientLaunchPayload(profile: updated, password: storedPassword)
+            payload.redirectClipboard = request.clipboardRedirectionRequested
+            payload.audioLocalPlayback = request.audioLocalPlayback
+            openSession(payload: payload, credentials: request.credentials)
             return
         }
 
@@ -130,12 +140,13 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
         let model = ExternalLaunchConfirmModel(
             request: request,
             matchedProfile: matched,
-            storedPassword: storedPassword
+            storedPassword: storedPassword,
+            prefill: prefill
         )
         let view = ExternalLaunchConfirmationView(
             model: model,
             onConfirm: { [weak self] payload, saveToWhitelist in
-                guard let self else { return }
+                guard let self, request.canConnect else { return }
                 if saveToWhitelist {
                     let profile = ClientConnectionProfile(
                         id: payload.profileID ?? UUID(),
@@ -146,7 +157,7 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
                         username: payload.username,
                         bandwidthMode: payload.bandwidthMode,
                         trustedCertFingerprint: payload.trustedCertFingerprint,
-                        rdpFilePath: payload.rdpFilePath,
+                        gateway: payload.gateway,
                         lastUsedAt: Date()
                     )
                     _ = try? self.profileStore.upsert(profile)
@@ -155,7 +166,7 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
                 self.confirmWindows.removeValue(forKey: confirmID)?.close()
-                self.openSession(payload: payload)
+                self.openSession(payload: payload, credentials: request.credentials)
             },
             onCancel: { [weak self] in
                 self?.confirmWindows.removeValue(forKey: confirmID)?.close()
@@ -167,6 +178,7 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
 
         let hosting = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hosting)
+        win.delegate = self
         win.title = L10n.tr("client.window.confirmTitle", default: "Confirm RDP Connection")
         win.styleMask = [.titled, .closable]
         win.center()
@@ -175,26 +187,53 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate {
         confirmWindows[confirmID] = win
     }
 
-    private func openSession(payload: ClientLaunchPayload) {
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              let id = confirmWindows.first(where: { $0.value === window })?.key else { return }
+        confirmWindows.removeValue(forKey: id)
+    }
+
+    private func openSession(payload: ClientLaunchPayload, credentials: SessionCredentials = .empty) {
+        // Existing menu-bar imports hand off a path. Parse once in this process,
+        // require confirmation of the resolved route, and never pass the file to C.
+        if let path = payload.rdpFilePath {
+            guard let request = RDPLaunchRouter.parseRDPFile(at: URL(fileURLWithPath: path)),
+                  request.host.caseInsensitiveCompare(payload.host) == .orderedSame,
+                  request.port == payload.port else {
+                showConnectionError()
+                return
+            }
+            routeExternalRequest(request, prefill: payload)
+            return
+        }
+        if let gateway = payload.gateway {
+            guard gateway.isSupported,
+                  gateway.requiresPortal == (credentials.gatewayAccessToken != nil) else {
+                showConnectionError()
+                return
+            }
+        } else if credentials.gatewayAccessToken != nil {
+            showConnectionError()
+            return
+        }
         quickConnectWindow?.close()
         quickConnectWindow = nil
 
         let sessionID = UUID()
-        let controller = SessionWindowController(payload: payload) { [weak self] in
+        let controller = SessionWindowController(payload: payload, credentials: credentials) { [weak self] in
             self?.controllers.removeValue(forKey: sessionID)
         }
         controllers[sessionID] = controller
         controller.startSession()
     }
 
-    private func openRDPFile(_ url: URL) {
-        guard let preview = ClientEndpointParser.previewRDPFile(at: url) else { return }
-        showQuickConnectFallback(
-            prefillHost: ClientConnectionProfile.formatEndpoint(host: preview.host, port: preview.port),
-            prefillDomain: preview.domain,
-            prefillUser: preview.username,
-            rdpFilePath: url.path
-        )
+    private func showConnectionError() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.tr("external.gateway.connectionError", default: "Connection settings changed or authorization is missing. Open the original RDP link or file again.")
+        alert.addButton(withTitle: L10n.tr("common.cancel", default: "Cancel"))
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     private func showQuickConnectFallback(

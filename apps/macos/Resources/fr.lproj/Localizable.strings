@@ -239,3 +239,8 @@
 "connect.editingComputer" = "Modification de %@";
 "connect.unsavedEdit" = "Modification non enregistrée";
 "connect.error.duplicateProfile" = "Un autre ordinateur enregistré utilise déjà cet hôte et ce compte.";
+"external.gateway.connectionError" = "Les paramètres de connexion ont changé ou l’autorisation manque. Rouvrez le lien ou fichier RDP d’origine.";
+"external.gateway.portal" = "Authentification du portail · Session uniquement";
+"external.gateway.sameCredentials" = "Utiliser les mêmes identifiants pour la passerelle et l’hôte distant";
+"external.gateway.unsupported" = "Configuration de passerelle non prise en charge ou autorisation du portail manquante.";
+"session.error.portalConnectionFailed" = "La connexion au portail a échoué. Relancez la connexion depuis le portail.";

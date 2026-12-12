@@ -239,3 +239,8 @@
 "connect.editingComputer" = "正在編輯 %@";
 "connect.unsavedEdit" = "未儲存的編輯";
 "connect.error.duplicateProfile" = "已有另一台已儲存的電腦使用相同的主機與帳號。";
+"external.gateway.connectionError" = "連線設定已變更或缺少授權，請重新開啟原始 RDP 連結或檔案。";
+"external.gateway.portal" = "入口網站驗證 · 僅目前工作階段";
+"external.gateway.sameCredentials" = "閘道與遠端主機使用相同認證資料";
+"external.gateway.unsupported" = "不支援的閘道設定或缺少入口網站授權。";
+"session.error.portalConnectionFailed" = "入口網站連線失敗，請從入口網站重新連線。";

@@ -25,6 +25,7 @@ final class ClientSessionBridge: ObservableObject {
     @Published private(set) var hasEverRenderedFrame: Bool = false
 
     let payload: ClientLaunchPayload
+    private var credentials: SessionCredentials
     private let profileStore = ClientProfileStore()
     private var session: OpaquePointer?
     private var telemetryTimer: Timer?
@@ -32,8 +33,9 @@ final class ClientSessionBridge: ObservableObject {
     weak var metalView: MetalSessionView?
     var onPhaseChanged: ((ClientSessionPhase) -> Void)?
 
-    init(payload: ClientLaunchPayload) {
+    init(payload: ClientLaunchPayload, credentials: SessionCredentials = .empty) {
         self.payload = payload
+        self.credentials = credentials
         self.bandwidthMode = payload.bandwidthMode
     }
 
@@ -90,22 +92,31 @@ final class ClientSessionBridge: ObservableObject {
             payload.username.withCString { userC in
                 payload.domain.withCString { domainC in
                     payload.password.withCString { passC in
-                        withOptionalCString(payload.rdpFilePath) { rdpFileC in
+                        withOptionalCString(payload.gateway?.hostname) { gatewayHostC in
                             withOptionalCString(payload.trustedCertFingerprint) { fpC in
-                                var cfg = MRClientConfig()
-                                cfg.host = hostC
-                                cfg.port = payload.port
-                                cfg.username = userC
-                                cfg.domain = domainC
-                                cfg.password = passC
-                                cfg.rdpFilePath = rdpFileC
-                                cfg.trustedCertFingerprint = fpC
-                                cfg.initialWidth = initialWidth
-                                cfg.initialHeight = initialHeight
-                                cfg.scalePercent = scalePercent
-                                cfg.bandwidthMode = payload.bandwidthMode == .low
-                                    ? MR_CLIENT_BANDWIDTH_LOW : MR_CLIENT_BANDWIDTH_HIGH
-                                return mr_client_session_create(&cfg, &callbacks, rawSelf)
+                                withOptionalCString(credentials.gatewayAccessToken) { gatewayTokenC in
+                                    var cfg = MRClientConfig()
+                                    cfg.host = hostC
+                                    cfg.port = payload.port
+                                    cfg.username = userC
+                                    cfg.domain = domainC
+                                    cfg.password = passC
+                                    cfg.gatewayHostname = gatewayHostC
+                                    cfg.gatewayPort = payload.gateway?.port ?? 0
+                                    cfg.gatewayUsageMethod = payload.gateway?.usageMethod ?? 0
+                                    cfg.gatewayCredentialsSource = payload.gateway?.credentialsSource.map { Int32($0) } ?? -1
+                                    cfg.gatewayUseSameCredentials = payload.gateway?.useSameCredentials ?? false
+                                    cfg.gatewayAccessToken = gatewayTokenC
+                                    cfg.disableClipboard = payload.redirectClipboard == false
+                                    cfg.disableAudioPlayback = payload.audioLocalPlayback == false
+                                    cfg.trustedCertFingerprint = fpC
+                                    cfg.initialWidth = initialWidth
+                                    cfg.initialHeight = initialHeight
+                                    cfg.scalePercent = scalePercent
+                                    cfg.bandwidthMode = payload.bandwidthMode == .low
+                                        ? MR_CLIENT_BANDWIDTH_LOW : MR_CLIENT_BANDWIDTH_HIGH
+                                    return mr_client_session_create(&cfg, &callbacks, rawSelf)
+                                }
                             }
                         }
                     }
@@ -113,6 +124,8 @@ final class ClientSessionBridge: ObservableObject {
             }
         }
 
+        // Native session owns its runtime copy; the Swift bridge no longer needs it.
+        credentials = .empty
         guard let created else {
             retained.release()
             selfRetained = nil
@@ -253,6 +266,8 @@ final class ClientSessionBridge: ObservableObject {
             return L10n.tr("session.status.switchingHigh", default: "Switching to High Bandwidth…")
         case "Connection failed":
             return L10n.tr("session.error.connectionFailed", default: "Connection failed")
+        case "Portal connection failed. Reopen the connection from the portal.":
+            return L10n.tr("session.error.portalConnectionFailed", default: "Portal connection failed. Reopen the connection from the portal.")
         case "Session disconnected":
             return L10n.tr("session.error.sessionDisconnected", default: "Session disconnected")
         default:
@@ -888,8 +903,8 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         return (NSRect(x: 0, y: 0, width: 1280, height: 800), true)
     }
 
-    init(payload: ClientLaunchPayload, onClose: @escaping () -> Void) {
-        self.bridge = ClientSessionBridge(payload: payload)
+    init(payload: ClientLaunchPayload, credentials: SessionCredentials = .empty, onClose: @escaping () -> Void) {
+        self.bridge = ClientSessionBridge(payload: payload, credentials: credentials)
         self.onCloseCallback = onClose
 
         let initial = Self.preferredInitialWindowRect()

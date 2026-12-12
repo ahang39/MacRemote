@@ -239,3 +239,8 @@
 "connect.editingComputer" = "Modifica di %@";
 "connect.unsavedEdit" = "Modifica non salvata";
 "connect.error.duplicateProfile" = "Un altro computer salvato utilizza già questo host e questo account.";
+"external.gateway.connectionError" = "Le impostazioni di connessione sono cambiate o manca l’autorizzazione. Riapri il collegamento o il file RDP originale.";
+"external.gateway.portal" = "Autenticazione del portale · Solo questa sessione";
+"external.gateway.sameCredentials" = "Usa le stesse credenziali per il gateway e l’host remoto";
+"external.gateway.unsupported" = "Configurazione del gateway non supportata o autorizzazione del portale mancante.";
+"session.error.portalConnectionFailed" = "Connessione al portale non riuscita. Riconnettiti dal portale.";
