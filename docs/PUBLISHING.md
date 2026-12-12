@@ -12,38 +12,41 @@ MacRemote is published on GitHub with complete source, build instructions and co
 
 Only main is intended for public push. Avoid git push --all, git push --mirror or unreviewed tags.
 
-## Ad-hoc DMG distribution
+## Signed DMG distribution
 
 The release build disables both FFmpeg and SWScale in FreeRDP. The bundled binary is checked for libavcodec, libavutil, libswscale, libx264 and libx265, and license texts are included in the App bundle. Do not upload previous Homebrew FFmpeg-derived developer builds.
 
-Use tools/package-dmg.py to validate architecture, Ad-hoc code signing, the dynamic library list and license texts, then create and verify a compressed DMG. GitHub Actions builds both arm64 and x86_64 on their respective native macOS runners. Only upload binaries when the per-architecture jobs pass.
+The **Build signed macOS DMG / Release** workflow is the default for personal
+tests and standard releases. It uses the fixed Ahang Open Source Release
+Signing certificate, checks its fingerprint, audits the signed bundle and
+delivers a directly downloadable DMG plus a separate SHA-256 checksum.
+The native build uses no signing credentials; only the isolated signing
+step receives the existing signing secrets. The signing tools come from
+the trusted workflow source, not the test branch. The temporary signing
+keychain is removed before running the signed client self-test.
 
-Ad-hoc builds cannot be notarized. Explain the macOS Privacy & Security > Open Anyway first-launch workflow in release notes. Developer ID signing, notarization and broader integration testing remain future work.
+- **Personal test:** dispatch the workflow on main, select a reviewed
+  source branch from this repository and the architecture (arm64 by
+  default; Intel or both are optional). The workflow resolves the branch
+  once to a commit SHA and builds that commit. Only the maintainer may
+  dispatch test builds. Final artifact filenames include the tested commit
+  abbreviation. Manual dispatch never publishes a Release.
+- **Release:** push a reviewed tag `vX.Y.Z-preview.N` (prerelease) or
+  `vX.Y.Z` (release) pointing to a commit on public main. The version
+  must match CMake and Info.plist. Both native architectures are required.
+- Final DMG and checksum artifacts are single files uploaded without ZIP
+  wrapping. Internal unsigned build artifacts are not deliverables.
+- After both release builds and signing/package audits pass, the workflow
+  verifies SHA-256 checksums, creates a draft Release, uploads both DMGs
+  and checksums, then publishes it. Existing releases are never overwritten.
+- If an upload fails, inspect any draft before rerunning; delete or finish
+  only the incomplete draft explicitly. Ordinary main pushes only run
+  source checks.
 
-## Automated signed releases
-
-The **Signed macOS Release** workflow builds and tests both native architectures
-without signing credentials, then signs the artifacts on separate hosted macOS
-runners using the fixed Ahang Open Source Release Signing identity. The signing
-certificate fingerprint is pinned; a missing or incorrect identity fails the job.
-Only the signing step receives the repository Actions secrets
-`MACREMOTE_SIGNING_P12_BASE64` and `MACREMOTE_SIGNING_P12_PASSWORD`.
-The temporary keychain and trust settings are removed when signing finishes.
-Do not run this workflow on untrusted code or allow unreviewed release tags.
-
-- Manual workflow dispatch on public main: builds, signs and audits both DMGs
-  without publishing a Release.
-- Push a reviewed tag `vX.Y.Z-preview.N` (prerelease) or `vX.Y.Z` (release),
-  pointing to a commit on public main. The version must match CMake and Info.plist.
-- Once both builds and signing/package audits pass, the workflow verifies SHA-256
-  checksums and creates a draft Release, uploads both DMGs and checksums, then
-  publishes it. Existing releases are never overwritten.
-- If an upload fails, inspect any draft before rerunning; delete or finish only
-  the incomplete draft explicitly. Ordinary main pushes only run source checks.
-
-The fixed self-signed certificate is not an Apple Developer ID certificate; these
-releases are not notarized. The original manual ad-hoc DMG workflow remains
-available for development diagnostics.
+The fixed self-signed certificate is not an Apple Developer ID certificate;
+these builds are not notarized. Follow the existing first-launch macOS
+Privacy & Security > Open Anyway procedure when needed. Do not sign
+untrusted source or unreviewed release tags.
 
 ## Current quality baseline
 
