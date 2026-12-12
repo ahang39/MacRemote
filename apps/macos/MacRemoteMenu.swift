@@ -115,7 +115,7 @@ struct MacRemoteMenu: View {
             Spacer(minLength: 8)
 
             Toggle(L10n.tr("header.rdpServer", default: "RDP server"), isOn: Binding(
-                get: { controller.wantsServer },
+                get: { controller.serverEnabled },
                 set: { enabled in
                     if enabled { controller.start() } else { controller.stop() }
                 }
@@ -828,7 +828,6 @@ struct MacRemoteMenu: View {
                 }
                 Spacer()
                 Button {
-                    controller.stop()
                     NSApplication.shared.terminate(nil)
                 } label: {
                     Label(L10n.tr("common.quit", default: "Quit"), systemImage: "power")

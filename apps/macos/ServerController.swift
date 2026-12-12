@@ -36,6 +36,9 @@ final class MacRemoteController: ObservableObject {
     static let shared = MacRemoteController()
 
     @Published private var lifecycle: ServerLifecycle = .stopped
+    @Published private(set) var serverEnabled: Bool {
+        didSet { defaults.set(serverEnabled, forKey: "serverEnabled") }
+    }
     @Published private(set) var account = NSUserName()
     @Published private(set) var screenCaptureGranted: Bool?
     @Published var port = ListenPortSettings.load() {
@@ -57,6 +60,7 @@ final class MacRemoteController: ObservableObject {
         return process.processIdentifier
     }
 
+    private let defaults: UserDefaults
     private let executable: URL
     private let logDirectory: URL
     private var logFile: FileHandle?
@@ -66,7 +70,10 @@ final class MacRemoteController: ObservableObject {
     init(executable: URL = Bundle.main.bundleURL
             .appendingPathComponent("Contents/MacOS/macremote-server"),
          logDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/MacRemote", isDirectory: true)) {
+            .appendingPathComponent("Library/Logs/MacRemote", isDirectory: true),
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.serverEnabled = defaults.bool(forKey: "serverEnabled")
         self.executable = executable
         self.logDirectory = logDirectory
     }
@@ -114,6 +121,11 @@ final class MacRemoteController: ObservableObject {
     }
 
     func start() {
+        serverEnabled = true
+        if case .running(let process, .stop) = lifecycle {
+            lifecycle = .running(process, onExit: .restart)
+            return
+        }
         guard case .stopped = lifecycle else { return }
         restartAttempts = 0
         launch()
@@ -234,6 +246,12 @@ final class MacRemoteController: ObservableObject {
     }
 
     func stop() {
+        serverEnabled = false
+        shutdown()
+    }
+
+    // App termination stops the helper without changing the user's preference.
+    func shutdown() {
         switch lifecycle {
         case .stopped, .running(_, .stop):
             return

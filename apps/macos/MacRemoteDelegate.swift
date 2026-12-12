@@ -46,13 +46,14 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
         }
         MacRemoteController.shared.refresh()
         UpdateController.shared.start()
-        // Used only for a controlled in-place application update: relaunch
-        // the existing native server with the same saved graphics/port settings.
+        // Consume the one-time restart marker written by older Sparkle builds.
         let restartVersion = UserDefaults.standard.string(forKey: "RestartServerAfterUpdate")
         let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        let restartAfterUpdate = restartVersion != nil && restartVersion == currentVersion
+        let restartAfterUpdate = UserDefaults.standard.object(forKey: "serverEnabled") == nil &&
+            restartVersion != nil && restartVersion == currentVersion
         UserDefaults.standard.removeObject(forKey: "RestartServerAfterUpdate")
-        if restartAfterUpdate || ProcessInfo.processInfo.arguments.contains("--start-server") {
+        if MacRemoteController.shared.serverEnabled || restartAfterUpdate ||
+            ProcessInfo.processInfo.arguments.contains("--start-server") {
             DispatchQueue.main.async {
                 MacRemoteController.shared.start()
             }
@@ -173,6 +174,6 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
         }
-        MacRemoteController.shared.stop()
+        MacRemoteController.shared.shutdown()
     }
 }

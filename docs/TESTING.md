@@ -215,7 +215,8 @@ end-to-end gateway compatibility result.
 - On an installed build, Check for Updates opens Sparkle's native UI. A valid
   newer signed release installs only after user approval, relaunches the full
   bundle, and retains preferences, Keychain credentials and default-handler identity.
-- Reject altered feed or DMG. Verify the server restarts only if it was running
-  before the approved update. Close active remote sessions before installation.
+- Reject altered feed or DMG. Verify the server restores the last explicitly selected enabled state
+  on ordinary launch, DMG replacement and in-app update. Explicit Stop
+  clears the preference; application termination and helper failure do not. Close active remote sessions before installation.
 - Test on Apple Silicon and Intel where available; a successful CI package is
   not by itself an end-to-end in-app upgrade test.

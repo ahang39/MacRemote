@@ -3,10 +3,10 @@ import Sparkle
 
 /// One updater for the outer app; Sparkle replaces the entire nested client/server bundle.
 @MainActor
-final class UpdateController: NSObject, SPUUpdaterDelegate {
+final class UpdateController {
     static let shared = UpdateController()
     private lazy var controller = SPUStandardUpdaterController(
-        startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil
+        startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil
     )
 
     func start() {
@@ -15,14 +15,5 @@ final class UpdateController: NSObject, SPUUpdaterDelegate {
 
     func checkForUpdates() {
         controller.checkForUpdates(nil)
-    }
-
-    func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
-        // Restore an explicitly running server after the user-approved update relaunch.
-        if MacRemoteController.shared.wantsServer {
-            UserDefaults.standard.set(item.versionString, forKey: "RestartServerAfterUpdate")
-        } else {
-            UserDefaults.standard.removeObject(forKey: "RestartServerAfterUpdate")
-        }
     }
 }
