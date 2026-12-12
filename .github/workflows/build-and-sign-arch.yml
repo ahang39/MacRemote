@@ -1,0 +1,225 @@
+name: Build and sign macOS arch
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        required: true
+        type: string
+      arch:
+        required: true
+        type: string
+      source_sha:
+        required: true
+        type: string
+      artifact_prefix:
+        required: true
+        type: string
+      is_stable_release:
+        required: true
+        type: boolean
+      release_tag:
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_sha }}
+      - name: Install build dependencies
+        run: brew install cmake ninja pkg-config
+      - name: Build and run native tests without release credentials
+        shell: bash
+        env:
+          MACREMOTE_TARGET_ARCH: ${{ inputs.arch }}
+          MACREMOTE_BUILD_JOBS: 2
+          MACREMOTE_SIGN_IDENTITY: "-"
+        run: |
+          set -euo pipefail
+          python3 tools/check-public-source.py
+          ./tools/build-dev-app.sh
+          apps=(.build/output/MacRemote-*.app)
+          [[ "${#apps[@]}" == 1 && -d "${apps[0]}" ]]
+          tar -czf "$RUNNER_TEMP/MacRemote.app.tar.gz" -C .build/output "${apps[0]##*/}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-app-${{ inputs.arch }}
+          path: ${{ runner.temp }}/MacRemote.app.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    name: Sign and audit
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: unsigned-app-${{ inputs.arch }}
+          path: ${{ runner.temp }}/unsigned
+      - name: Extract and verify build artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP/unsigned/MacRemote.app.tar.gz" -C "$RUNNER_TEMP/app"
+          apps=("$RUNNER_TEMP"/app/MacRemote-*.app)
+          [[ "${#apps[@]}" == 1 && -d "${apps[0]}" ]]
+          codesign --verify --deep --strict "${apps[0]}"
+      - name: Sign with fixed release identity
+        shell: bash
+        env:
+          SIGNING_P12_BASE64: ${{ secrets.MACREMOTE_SIGNING_P12_BASE64 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.MACREMOTE_SIGNING_P12_PASSWORD }}
+          ARCH: ${{ inputs.arch }}
+          ARTIFACT_PREFIX: ${{ inputs.artifact_prefix }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$SIGNING_P12_BASE64" && -n "$SIGNING_P12_PASSWORD" ]]
+          work=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXXXX")
+          keychain="$work/release.keychain-db"
+          signer='Ahang Open Source Release Signing'
+          fingerprint=888E31C3E87518E7E7AA9E332E72B880A9353ADF
+          existing_keychains=()
+          while IFS= read -r kc; do
+            kc="${kc#"${kc%%[![:space:]]*}"}"
+            kc="${kc%\"}"
+            kc="${kc#\"}"
+            [[ -n "$kc" ]] && existing_keychains+=("$kc")
+          done < <(security list-keychains -d user)
+          cleanup() {
+            if (( ${#existing_keychains[@]} > 0 )); then
+              security list-keychains -d user -s "${existing_keychains[@]}" >/dev/null 2>&1 || true
+            fi
+            sudo security delete-certificate -Z "$fingerprint" /Library/Keychains/System.keychain >/dev/null 2>&1 || true
+            security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            rm -rf -- "$work"
+          }
+          trap cleanup EXIT
+          printf '%s' "$SIGNING_P12_BASE64" | /usr/bin/base64 -D > "$work/signing.p12"
+          unset SIGNING_P12_BASE64
+          keychain_password=$(openssl rand -hex 32)
+          echo "::add-mask::$keychain_password"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain" "${existing_keychains[@]}"
+          security default-keychain -d user -s "$keychain"
+          security set-keychain-settings -lut 1200 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$work/signing.p12" -k "$keychain" -P "$SIGNING_P12_PASSWORD" -f pkcs12 -T /usr/bin/codesign -T /usr/bin/security
+          unset SIGNING_P12_PASSWORD
+          rm -f "$work/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          unset keychain_password
+          security find-certificate -c "$signer" -p "$keychain" > "$work/cert.pem"
+          actual=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//;s/://g')
+          [[ "$actual" == "$fingerprint" ]]
+          # Trust this self-signed cert in System.keychain only on this disposable runner,
+          # keeping the user-owned temporary signing keychain intact.
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$work/cert.pem"
+          security find-identity -v -p codesigning "$keychain" | grep -F "$fingerprint"
+          apps=("$RUNNER_TEMP"/app/MacRemote-*.app)
+          app="${apps[0]}"
+          # Re-sign strictly inside-out: nested MacRemoteClient.app first, then outer MacRemote.app.
+          sign() { codesign --force --options runtime --timestamp=none --keychain "$keychain" --sign "$fingerprint" "$@"; }
+          client_app="$app/Contents/Helpers/MacRemoteClient.app"
+          if [[ -d "$client_app" ]]; then
+            for dylib in "$client_app"/Contents/Frameworks/*.dylib "$client_app"/Contents/Frameworks/ossl-modules/*.dylib; do
+              [[ -f "$dylib" ]] && sign "$dylib"
+            done
+            sign --entitlements apps/macos/server-dev.entitlements "$client_app/Contents/MacOS/MacRemoteClient"
+            sign --entitlements apps/macos/server-dev.entitlements "$client_app"
+            codesign --verify --deep --strict "$client_app"
+            codesign -dv --verbose=4 "$client_app" 2>&1 | grep -Fx "Authority=$signer"
+          fi
+          for dylib in "$app"/Contents/Frameworks/*.dylib "$app"/Contents/Frameworks/ossl-modules/*.dylib; do
+            [[ -f "$dylib" ]] && sign "$dylib"
+          done
+          sign --entitlements apps/macos/server-dev.entitlements "$app/Contents/MacOS/macremote-server"
+          for binary in macremote-display-overrides macremote-display-activate; do
+            sign "$app/Contents/MacOS/$binary"
+          done
+          tools/sign-sparkle.sh "$app/Contents/Frameworks/Sparkle.framework" --timestamp=none --keychain "$keychain" --sign "$fingerprint"
+          sign --entitlements apps/macos/server-dev.entitlements "$app/Contents/MacOS/MacRemote"
+          sign --entitlements apps/macos/server-dev.entitlements "$app"
+          codesign --verify --deep --strict "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "Authority=$signer"
+          # Audit and package before the temporary trust/keychain are removed.
+          mkdir "$RUNNER_TEMP/release"
+          name="$ARTIFACT_PREFIX-macos-$ARCH.dmg"
+          python3 tools/package-dmg.py --app "${apps[0]}" --arch "$ARCH" --release-identity 'Ahang Open Source Release Signing' --out "$RUNNER_TEMP/release/$name"
+          cd "$RUNNER_TEMP/release"
+          shasum -a 256 "$name" > "$name.sha256"
+      # Run the signed client only after the signing step has removed the
+      # temporary private key and credentials.
+      - name: Verify signed app and client runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          apps=("$RUNNER_TEMP"/app/MacRemote-*.app)
+          "${apps[0]}/Contents/MacOS/MacRemote" --update-self-test
+          "${apps[0]}/Contents/Helpers/MacRemoteClient.app/Contents/MacOS/MacRemoteClient" --crypto-self-test
+      - name: Fetch pinned Sparkle signing tools
+        if: inputs.is_stable_release
+        run: tools/fetch-sparkle.sh "$RUNNER_TEMP/sparkle"
+      - name: Sign stable update feed and DMG
+        if: inputs.is_stable_release
+        shell: bash
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.MACREMOTE_SPARKLE_ED_KEY }}
+          ARCH: ${{ inputs.arch }}
+          TAG: ${{ inputs.release_tag }}
+          ARTIFACT_PREFIX: ${{ inputs.artifact_prefix }}
+        run: |
+          set -euo pipefail
+          [[ -n "$SPARKLE_ED_KEY" ]]
+          tools="$RUNNER_TEMP/sparkle/bin"
+          archive_dir="$RUNNER_TEMP/appcast-input"
+          mkdir "$archive_dir"
+          cp "$RUNNER_TEMP/release/$ARTIFACT_PREFIX-macos-$ARCH.dmg" "$archive_dir/"
+          notes="docs/releases/$TAG.md"
+          cp "$notes" "$archive_dir/$ARTIFACT_PREFIX-macos-$ARCH.md"
+          printf '%s' "$SPARKLE_ED_KEY" | "$tools/generate_appcast" --ed-key-file - \
+            --maximum-deltas 0 --embed-release-notes --download-url-prefix "https://github.com/ahang39/MacRemote/releases/download/$TAG/" \
+            --link "https://github.com/ahang39/MacRemote/releases/tag/$TAG" \
+            -o "$archive_dir/appcast-$ARCH.xml" "$archive_dir"
+          printf '%s' "$SPARKLE_ED_KEY" | "$tools/sign_update" --ed-key-file - --verify "$archive_dir/appcast-$ARCH.xml"
+          signature=$(python3 tools/verify-appcast.py "$archive_dir/appcast-$ARCH.xml" "$archive_dir/$ARTIFACT_PREFIX-macos-$ARCH.dmg" "$TAG")
+          printf '%s' "$SPARKLE_ED_KEY" | "$tools/sign_update" --ed-key-file - --verify "$archive_dir/$ARTIFACT_PREFIX-macos-$ARCH.dmg" "$signature"
+          cp "$archive_dir/appcast-$ARCH.xml" "$RUNNER_TEMP/release/"
+      - name: Upload signed appcast directly
+        if: inputs.is_stable_release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/release/appcast-${{ inputs.arch }}.xml
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload signed DMG directly
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/release/${{ inputs.artifact_prefix }}-macos-${{ inputs.arch }}.dmg
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload SHA-256 checksum directly
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/release/${{ inputs.artifact_prefix }}-macos-${{ inputs.arch }}.dmg.sha256
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
