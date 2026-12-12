@@ -245,6 +245,7 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
 
 xcrun swiftc -O -parse-as-library -swift-version 5 \
   "$repo/apps/macos/Localization.swift" \
+  "$repo/apps/macos/DesignSystem.swift" \
   "$repo/apps/macos/BandwidthModeSettings.swift" \
   "$repo/apps/macos/ClientProfileStore.swift" \
   "$repo/apps/macos/DefaultHandlerService.swift" \
