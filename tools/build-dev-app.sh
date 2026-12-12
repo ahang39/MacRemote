@@ -316,6 +316,7 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
   -import-objc-header "$repo/apps/macos/ClientApp/ClientBridge.h" \
   -I "$repo/src/client" \
   "$repo/apps/macos/Localization.swift" \
+  "$repo/apps/macos/DesignSystem.swift" \
   "$repo/apps/macos/TextEditingMenu.swift" \
   "$repo/apps/macos/BandwidthModeSettings.swift" \
   "$repo/apps/macos/ClientProfileStore.swift" \
@@ -345,6 +346,7 @@ ditto "$sparkle/Sparkle.framework" "$bundle/Contents/Frameworks/Sparkle.framewor
 xcrun swiftc -O -parse-as-library -swift-version 5 \
   -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
   "$repo/apps/macos/Localization.swift" \
+  "$repo/apps/macos/DesignSystem.swift" \
   "$repo/apps/macos/TextEditingMenu.swift" \
   -F "$sparkle" -framework Sparkle -Xlinker -headerpad_max_install_names \
   "$repo/apps/macos/UpdateController.swift" \

@@ -327,8 +327,6 @@ private struct StandaloneQuickConnectView: View {
     @ObservedObject var model: StandaloneQuickConnectModel
     let onConnect: (ClientLaunchPayload) -> Void
 
-    private let accent = Color(red: 0.98, green: 0.50, blue: 0.20)
-
     init(
         initialHost: String,
         initialDomain: String,
@@ -346,86 +344,87 @@ private struct StandaloneQuickConnectView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 11) {
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(LinearGradient(colors: [accent, accent.opacity(0.72)],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: accent.opacity(0.35), radius: 6, y: 2)
-                    .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                MRAppTile()
                 Text(L10n.tr("client.quickConnect.title", default: "Connect to Remote Computer"))
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .font(.system(size: 15, weight: .semibold))
             }
-            .padding(.bottom, 4)
 
-            TextField(L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"), text: $model.address)
-                .textFieldStyle(.roundedBorder)
+            MRGroup {
+                MRTextField(placeholder: L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"),
+                            text: $model.address, onSubmit: connect)
+                    .mrRow()
 
-            Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $model.accountType) {
-                ForEach(ClientAccountType.allCases) { type in
-                    Text(type.shortLabel).tag(type)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+                MRDivider()
 
-            if model.accountType == .domain {
-                HStack(spacing: 8) {
-                    TextField(L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"), text: $model.domain)
-                        .textFieldStyle(.roundedBorder)
-                    TextField(model.accountType.usernamePlaceholder, text: $model.username)
-                        .textFieldStyle(.roundedBorder)
-                }
-            } else {
-                TextField(model.accountType.usernamePlaceholder, text: $model.username)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: model.username) { _, value in
-                        if model.accountType == .local && value.contains("@") {
-                            model.accountType = .microsoft
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $model.accountType) {
+                        ForEach(ClientAccountType.allCases) { type in
+                            Text(type.shortLabel).tag(type)
                         }
                     }
-            }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
 
-            SecureField(model.accountType.passwordPlaceholder, text: $model.password)
-                .textFieldStyle(.roundedBorder)
+                    if model.accountType == .domain {
+                        HStack(spacing: 8) {
+                            MRTextField(placeholder: L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"),
+                                        text: $model.domain)
+                            MRTextField(placeholder: model.accountType.usernamePlaceholder,
+                                        text: $model.username)
+                        }
+                    } else {
+                        MRTextField(placeholder: model.accountType.usernamePlaceholder,
+                                    text: $model.username)
+                            .onChange(of: model.username) { _, value in
+                                if model.accountType == .local && value.contains("@") {
+                                    model.accountType = .microsoft
+                                }
+                            }
+                    }
 
-            Text(model.accountType.helperHint)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                    MRTextField(placeholder: model.accountType.passwordPlaceholder,
+                                text: $model.password, secure: true, onSubmit: connect)
 
-            Picker(L10n.tr("tab.mode", default: "Mode"), selection: $model.mode) {
-                ForEach(BandwidthMode.allCases) { option in
-                    Text(option.shortLabel).tag(option)
+                    Text(model.accountType.helperHint)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            .pickerStyle(.segmented)
+                .mrRow(vertical: 10)
 
-            Text(model.mode == .high
-                 ? L10n.tr("client.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · native HiDPI")
-                 : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                MRDivider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker(L10n.tr("tab.mode", default: "Mode"), selection: $model.mode) {
+                        ForEach(BandwidthMode.allCases) { option in
+                            Text(option.shortLabel).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    Text(model.mode == .high
+                         ? L10n.tr("client.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · native HiDPI")
+                         : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .mrRow(vertical: 10)
+            }
 
             if let errorText = model.errorText {
-                Text(errorText)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.red)
+                MRBanner(text: errorText, tone: .error)
             }
 
-            HStack {
-                Spacer()
-                Button(L10n.tr("connect.button", default: "Connect")) { connect() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(accent)
-                    .keyboardShortcut(.defaultAction)
-            }
+            Button(L10n.tr("connect.button", default: "Connect"), action: connect)
+                .buttonStyle(MRPrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .controlSize(.large)
-        .padding(22)
+        .padding(18)
         .frame(width: 380)
     }
 

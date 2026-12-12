@@ -407,7 +407,7 @@ private final class HUDState: ObservableObject {
 // MARK: - Floating Capsule HUD & Mini Telemetry Badge
 
 private enum HUDTheme {
-    static let accent = Color(red: 0.98, green: 0.50, blue: 0.20)
+    static let accent = MR.p500
     static let glassFill = Color(red: 0.07, green: 0.07, blue: 0.08, opacity: 0.72)
     static let glassStroke = Color.white.opacity(0.14)
     static let divider = Color.white.opacity(0.14)
@@ -429,7 +429,7 @@ private struct BandwidthModePillSwitcher: View {
                 } label: {
                     Text(mode.compactLabel)
                         .font(.system(size: 11, weight: active ? .semibold : .medium))
-                        .foregroundStyle(active ? Color.white : HUDTheme.secondaryText)
+                        .foregroundStyle(active ? MR.p900 : HUDTheme.secondaryText)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 3.5)
                         .background(
@@ -815,10 +815,9 @@ private struct SessionOverlayContainer: View {
                         .textSelection(.enabled)
                     HStack(spacing: 10) {
                         Button(L10n.tr("common.close", default: "Close"), action: onDisconnect)
-                            .buttonStyle(.bordered)
+                            .buttonStyle(MRSecondaryButtonStyle(compact: false))
                         Button(L10n.tr("session.reconnect", default: "Reconnect"), action: onReconnect)
-                            .buttonStyle(.borderedProminent)
-                            .tint(HUDTheme.accent)
+                            .buttonStyle(MRPrimaryButtonStyle())
                     }
                     .padding(.top, 2)
                 }

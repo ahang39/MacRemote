@@ -41,6 +41,7 @@ jobs:
           ui_sources=(
             apps/macos/UpdateController.swift
             apps/macos/Localization.swift
+            apps/macos/DesignSystem.swift
             apps/macos/TextEditingMenu.swift
             apps/macos/MacRemoteDelegate.swift
             apps/macos/MacRemoteMenu.swift
@@ -70,6 +71,7 @@ jobs:
             -import-objc-header apps/macos/ClientApp/ClientBridge.h \
             -I src/client \
             apps/macos/Localization.swift \
+            apps/macos/DesignSystem.swift \
             apps/macos/TextEditingMenu.swift \
             apps/macos/BandwidthModeSettings.swift \
             apps/macos/ClientProfileStore.swift \
@@ -93,6 +95,7 @@ jobs:
           "$RUNNER_TEMP/test-client-profile-store"
           xcrun swiftc -O -parse-as-library -swift-version 5 \
             apps/macos/Localization.swift \
+            apps/macos/DesignSystem.swift \
             apps/macos/BandwidthModeSettings.swift \
             apps/macos/ClientProfileStore.swift \
             apps/macos/DefaultHandlerService.swift \

@@ -248,3 +248,4 @@
 "connect.portalCredentials" = "포털 자격 증명";
 "connect.forgetCredentials" = "로그인 자격 증명 삭제";
 "update.check" = "업데이트 확인…";
+"session.sectionTitle" = "세션";

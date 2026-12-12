@@ -248,3 +248,4 @@
 "connect.portalCredentials" = "Учётные данные портала";
 "connect.forgetCredentials" = "Забыть учётные данные";
 "update.check" = "Проверить обновления…";
+"session.sectionTitle" = "Сеанс";

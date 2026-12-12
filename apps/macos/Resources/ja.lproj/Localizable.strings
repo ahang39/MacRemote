@@ -248,3 +248,4 @@
 "connect.portalCredentials" = "ポータルの資格情報";
 "connect.forgetCredentials" = "ログイン資格情報を削除";
 "update.check" = "アップデートを確認…";
+"session.sectionTitle" = "セッション";

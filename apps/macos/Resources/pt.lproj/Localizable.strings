@@ -248,3 +248,4 @@
 "connect.portalCredentials" = "Credenciais do portal";
 "connect.forgetCredentials" = "Esquecer credenciais de início de sessão";
 "update.check" = "Procurar atualizações…";
+"session.sectionTitle" = "Sessão";

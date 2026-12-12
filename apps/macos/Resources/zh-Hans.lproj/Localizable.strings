@@ -248,3 +248,4 @@
 "connect.portalCredentials" = "门户凭据";
 "connect.forgetCredentials" = "忘记登录凭据";
 "update.check" = "检查更新…";
+"session.sectionTitle" = "会话";

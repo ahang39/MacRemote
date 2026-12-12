@@ -272,130 +272,144 @@ struct ExternalLaunchConfirmationView: View {
     let onConfirm: (ClientLaunchPayload, Bool) -> Void
     let onCancel: () -> Void
 
-    private let accent = Color(red: 0.98, green: 0.50, blue: 0.20)
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Image(systemName: model.matchedProfile == nil ? "shield.lefthalf.filled" : "checkmark.shield.fill")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(LinearGradient(colors: [accent, accent.opacity(0.72)],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: accent.opacity(0.35), radius: 6, y: 2)
-                VStack(alignment: .leading, spacing: 2) {
+                    .frame(width: 32, height: 32)
+                    .background(MR.p500, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(model.matchedProfile == nil
                          ? L10n.tr("external.title.untrusted", default: "Confirm External RDP Connection")
                          : L10n.tr("external.title.saved", default: "Connect to Saved Host"))
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .font(.system(size: 15, weight: .semibold))
                     Text(L10n.tr("external.source", default: "Source: %@", model.request.sourceLabel))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                row(L10n.tr("external.row.host", default: "Host"), model.request.endpointLabel)
-                if let gateway = model.request.gateway {
-                    row(L10n.tr("external.row.rdGateway", default: "RD Gateway"), gateway.endpointLabel)
-                    if gateway.requiresPortal {
-                        Text(L10n.tr("external.gateway.portal", default: "Portal authentication · Session only"))
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
-                    } else if gateway.useSameCredentials {
-                        Text(L10n.tr("external.gateway.sameCredentials", default: "Use the same credentials for the gateway and remote host"))
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
-                }
-                if !model.request.canConnect {
-                    Text(L10n.tr("external.gateway.unsupported", default: "Unsupported gateway configuration or missing portal authorization."))
-                        .font(.system(size: 12)).foregroundStyle(.red)
-                }
-                row(L10n.tr("external.row.localDrives", default: "Local drives"), model.request.driveRedirectionRequested
-                    ? L10n.tr("external.row.drivesBlocked", default: "Requested by file · Blocked for safety")
-                    : L10n.tr("external.row.disabled", default: "Disabled"))
-                row(L10n.tr("external.row.clipboard", default: "Clipboard"), model.request.clipboardRedirectionRequested
-                    ? L10n.tr("external.row.clipboardEnabled", default: "Enabled after confirm")
-                    : L10n.tr("external.row.disabled", default: "Disabled"))
-                if model.request.remoteApplicationMode {
-                    row(L10n.tr("external.row.remoteApp", default: "RemoteApp"), L10n.tr("external.row.remoteAppFullDesktop", default: "Requested · Opening full desktop"))
-                }
-            }
-            .padding(12)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
-
-            Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $model.accountType) {
-                ForEach(ClientAccountType.allCases) { type in
-                    Text(type.shortLabel).tag(type)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            if model.accountType == .domain {
-                HStack(spacing: 8) {
-                    TextField(L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"), text: $model.domain)
-                        .textFieldStyle(.roundedBorder)
-                    TextField(model.accountType.usernamePlaceholder, text: $model.username)
-                        .textFieldStyle(.roundedBorder)
-                }
-            } else {
-                TextField(model.accountType.usernamePlaceholder, text: $model.username)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: model.username) { _, value in
-                        if model.accountType == .local && value.contains("@") {
-                            model.accountType = .microsoft
+            MRGroup {
+                VStack(alignment: .leading, spacing: 7) {
+                    row(L10n.tr("external.row.host", default: "Host"), model.request.endpointLabel)
+                    if let gateway = model.request.gateway {
+                        row(L10n.tr("external.row.rdGateway", default: "RD Gateway"), gateway.endpointLabel)
+                        if gateway.requiresPortal {
+                            Text(L10n.tr("external.gateway.portal", default: "Portal authentication · Session only"))
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                        } else if gateway.useSameCredentials {
+                            Text(L10n.tr("external.gateway.sameCredentials", default: "Use the same credentials for the gateway and remote host"))
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                     }
-            }
-
-            SecureField(model.accountType.passwordPlaceholder, text: $model.password)
-                .textFieldStyle(.roundedBorder)
-
-            Text(model.accountType.helperHint)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Picker(L10n.tr("session.bandwidthMode", default: "Bandwidth mode"), selection: $model.mode) {
-                    ForEach(BandwidthMode.allCases) { option in
-                        Text(option.shortLabel).tag(option)
+                    row(L10n.tr("external.row.localDrives", default: "Local drives"), model.request.driveRedirectionRequested
+                        ? L10n.tr("external.row.drivesBlocked", default: "Requested by file · Blocked for safety")
+                        : L10n.tr("external.row.disabled", default: "Disabled"))
+                    row(L10n.tr("external.row.clipboard", default: "Clipboard"), model.request.clipboardRedirectionRequested
+                        ? L10n.tr("external.row.clipboardEnabled", default: "Enabled after confirm")
+                        : L10n.tr("external.row.disabled", default: "Disabled"))
+                    if model.request.remoteApplicationMode {
+                        row(L10n.tr("external.row.remoteApp", default: "RemoteApp"), L10n.tr("external.row.remoteAppFullDesktop", default: "Requested · Opening full desktop"))
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-
-                Text(model.mode == .high
-                     ? L10n.tr("external.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · HiDPI")
-                     : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                .mrRow(vertical: 10)
             }
 
-            Toggle(model.request.requiresPortal
-                   ? L10n.tr("external.rememberCredentials", default: "Remember login credentials")
-                   : L10n.tr("external.saveWhitelist", default: "Save host to trusted whitelist"),
-                   isOn: $model.remember)
-                .toggleStyle(.checkbox)
-                .font(.system(size: 12))
+            if !model.request.canConnect {
+                MRBanner(text: L10n.tr("external.gateway.unsupported", default: "Unsupported gateway configuration or missing portal authorization."),
+                         tone: .error)
+            }
 
-            HStack {
+            MRGroup {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $model.accountType) {
+                        ForEach(ClientAccountType.allCases) { type in
+                            Text(type.shortLabel).tag(type)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    if model.accountType == .domain {
+                        HStack(spacing: 8) {
+                            MRTextField(placeholder: L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"),
+                                        text: $model.domain)
+                            MRTextField(placeholder: model.accountType.usernamePlaceholder,
+                                        text: $model.username)
+                        }
+                    } else {
+                        MRTextField(placeholder: model.accountType.usernamePlaceholder,
+                                    text: $model.username)
+                            .onChange(of: model.username) { _, value in
+                                if model.accountType == .local && value.contains("@") {
+                                    model.accountType = .microsoft
+                                }
+                            }
+                    }
+
+                    MRTextField(placeholder: model.accountType.passwordPlaceholder,
+                                text: $model.password, secure: true, onSubmit: {
+                                    if model.request.canConnect {
+                                        onConfirm(model.makePayload(), model.remember)
+                                    }
+                                })
+
+                    Text(model.accountType.helperHint)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .mrRow(vertical: 10)
+
+                MRDivider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker(L10n.tr("session.bandwidthMode", default: "Bandwidth mode"), selection: $model.mode) {
+                        ForEach(BandwidthMode.allCases) { option in
+                            Text(option.shortLabel).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    Text(model.mode == .high
+                         ? L10n.tr("external.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · HiDPI")
+                         : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .mrRow(vertical: 10)
+
+                MRDivider()
+
+                Toggle(model.request.requiresPortal
+                       ? L10n.tr("external.rememberCredentials", default: "Remember login credentials")
+                       : L10n.tr("external.saveWhitelist", default: "Save host to trusted whitelist"),
+                       isOn: $model.remember)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 12))
+                    .tint(MR.p500)
+                    .mrRow()
+            }
+
+            HStack(spacing: 8) {
                 Button(L10n.tr("common.cancel", default: "Cancel"), action: onCancel)
+                    .buttonStyle(MRSecondaryButtonStyle(compact: false))
                     .keyboardShortcut(.cancelAction)
-                Spacer()
                 Button(L10n.tr("connect.button", default: "Connect")) {
                     onConfirm(model.makePayload(), model.remember)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(MRPrimaryButtonStyle())
                 .disabled(!model.request.canConnect)
-                .tint(accent)
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .controlSize(.large)
-        .padding(22)
+        .padding(18)
         .frame(width: 420)
     }
 
