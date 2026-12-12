@@ -247,3 +247,4 @@
 "external.rememberCredentials" = "Mémoriser les identifiants de connexion";
 "connect.portalCredentials" = "Identifiants du portail";
 "connect.forgetCredentials" = "Oublier les identifiants de connexion";
+"update.check" = "Rechercher des mises à jour…";

@@ -280,6 +280,10 @@ mkdir -p "$licenses"
 cp "$repo/LICENSE" "$licenses/MacRemote-PolyForm-Noncommercial-1.0.0.txt"
 cp "$repo/THIRD_PARTY_NOTICES.md" "$licenses/THIRD_PARTY_NOTICES.md"
 cp "$repo/licenses/third-party/"*.txt "$licenses/"
+sparkle="$work/sparkle"
+"$repo/tools/fetch-sparkle.sh" "$sparkle"
+cp "$sparkle/LICENSE" "$licenses/Sparkle-LICENSE.txt"
+/usr/libexec/PlistBuddy -c "Add :SUFeedURL string https://github.com/ahang39/MacRemote/releases/latest/download/appcast-$target_arch.xml" "$bundle/Contents/Info.plist"
 sdk="$(xcrun --show-sdk-path)"
 xcrun swiftc -O -swift-version 5 \
   -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
@@ -287,27 +291,6 @@ xcrun swiftc -O -swift-version 5 \
 "$work/generate-icon" "$work/MacRemote.iconset"
 iconutil --convert icns --output \
   "$bundle/Contents/Resources/MacRemote.icns" "$work/MacRemote.iconset"
-xcrun swiftc -O -parse-as-library -swift-version 5 \
-  -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
-  "$repo/apps/macos/Localization.swift" \
-  "$repo/apps/macos/TextEditingMenu.swift" \
-  "$repo/apps/macos/MacRemoteApp.swift" \
-  "$repo/apps/macos/MacRemoteDelegate.swift" \
-  "$repo/apps/macos/MacRemoteMenu.swift" \
-  "$repo/apps/macos/ClientProfileStore.swift" \
-  "$repo/apps/macos/DefaultHandlerService.swift" \
-  "$repo/apps/macos/ServerController.swift" \
-  "$repo/apps/macos/BandwidthModeSettings.swift" \
-  "$repo/apps/macos/ListenPortSettings.swift" \
-  "$repo/apps/macos/DisplayModels.swift" \
-  "$repo/apps/macos/DisplayModeService.swift" \
-  "$repo/apps/macos/DisplayModeOperations.swift" \
-  "$repo/apps/macos/DisplayConfigurationStore.swift" \
-  "$repo/apps/macos/ClientDevicePreferences.swift" \
-  "$repo/apps/macos/DisplayOutputSettings.swift" \
-  "$repo/apps/macos/EditableResolutionComboBox.swift" \
-  "$repo/apps/macos/ServerRestartPolicy.swift" \
-  -o "$bundle/Contents/MacOS/MacRemote"
 xcrun swiftc -O -parse-as-library -swift-version 5 \
   -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
   "$repo/apps/macos/Localization.swift" \
@@ -357,6 +340,47 @@ python3 "$repo/tools/bundle-runtime.py" "$client_bundle" --role client \
 python3 "$repo/tools/bundle-runtime.py" "$bundle" --role server \
   --freerdp-build "$freerdp_build" --dependency-prefix "$dependency_prefix"
 
+# Keep Sparkle's versioned framework structure and helpers intact.
+ditto "$sparkle/Sparkle.framework" "$bundle/Contents/Frameworks/Sparkle.framework"
+xcrun swiftc -O -parse-as-library -swift-version 5 \
+  -target ${target_arch}-apple-macos14.0 -sdk "$sdk" \
+  "$repo/apps/macos/Localization.swift" \
+  "$repo/apps/macos/TextEditingMenu.swift" \
+  -F "$sparkle" -framework Sparkle -Xlinker -headerpad_max_install_names \
+  "$repo/apps/macos/UpdateController.swift" \
+  "$repo/apps/macos/MacRemoteApp.swift" \
+  "$repo/apps/macos/MacRemoteDelegate.swift" \
+  "$repo/apps/macos/MacRemoteMenu.swift" \
+  "$repo/apps/macos/ClientProfileStore.swift" \
+  "$repo/apps/macos/DefaultHandlerService.swift" \
+  "$repo/apps/macos/ServerController.swift" \
+  "$repo/apps/macos/BandwidthModeSettings.swift" \
+  "$repo/apps/macos/ListenPortSettings.swift" \
+  "$repo/apps/macos/DisplayModels.swift" \
+  "$repo/apps/macos/DisplayModeService.swift" \
+  "$repo/apps/macos/DisplayModeOperations.swift" \
+  "$repo/apps/macos/DisplayConfigurationStore.swift" \
+  "$repo/apps/macos/ClientDevicePreferences.swift" \
+  "$repo/apps/macos/DisplayOutputSettings.swift" \
+  "$repo/apps/macos/EditableResolutionComboBox.swift" \
+  "$repo/apps/macos/ServerRestartPolicy.swift" \
+  -o "$bundle/Contents/MacOS/MacRemote"
+install_name_tool -change '@rpath/Sparkle.framework/Versions/B/Sparkle' '@executable_path/../Frameworks/Sparkle.framework/Versions/B/Sparkle' "$bundle/Contents/MacOS/MacRemote"
+# Audit the final main executable after linking Sparkle.
+python3 - "$repo/tools" "$bundle" <<'PY_AUDIT'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import importlib
+runtime = importlib.import_module("bundle-runtime")
+bundle = Path(sys.argv[2]).resolve()
+main = bundle / "Contents/MacOS/MacRemote"
+runtime.relocate(main, {})
+runtime.audit(main, bundle / "Contents/Frameworks", main.parent)
+assert runtime.minimum_macos(main) <= (14, 0)
+PY_AUDIT
+"$repo/tools/sign-sparkle.sh" "$bundle/Contents/Frameworks/Sparkle.framework" --sign "$sign_identity"
+
 # Sign strictly inside-out: nested MacRemoteClient.app first, then outer MacRemote.app.
 for dylib in "$client_bundle"/Contents/Frameworks/*.dylib "$client_bundle"/Contents/Frameworks/ossl-modules/*.dylib; do
   codesign --force --options runtime --sign "$sign_identity" "$dylib" >/dev/null
@@ -382,11 +406,12 @@ codesign --force --options runtime --sign "$sign_identity" \
   "$bundle/Contents/MacOS/macremote-display-overrides"
 codesign --force --options runtime --sign "$sign_identity" \
   "$bundle/Contents/MacOS/macremote-display-activate"
-codesign --force --options runtime --sign "$sign_identity" \
+codesign --force --options runtime --entitlements "$repo/apps/macos/server-dev.entitlements" --sign "$sign_identity" \
   "$bundle/Contents/MacOS/MacRemote"
-codesign --force --options runtime --sign "$sign_identity" "$bundle"
+codesign --force --options runtime --entitlements "$repo/apps/macos/server-dev.entitlements" --sign "$sign_identity" "$bundle"
 codesign --verify --deep --strict --verbose=2 "$bundle"
 plutil -lint "$bundle/Contents/Info.plist"
+"$bundle/Contents/MacOS/MacRemote" --update-self-test
 "$bundle/Contents/MacOS/macremote-server" version
 "$bundle/Contents/MacOS/macremote-server" doctor
 [[ -s "$bundle/Contents/Resources/MacRemote.icns" ]] || {

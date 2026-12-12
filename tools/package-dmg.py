@@ -19,6 +19,7 @@ REQUIRED_LICENSES = (
     "OpenSSL-License.txt",
     "Opus-COPYING.txt",
     "json-c-COPYING.txt",
+    "Sparkle-LICENSE.txt",
 )
 
 
@@ -58,6 +59,20 @@ def main() -> None:
     executables = [path for path in (app / "Contents/MacOS").iterdir() if path.is_file()]
     if client_app.is_dir():
         executables.extend(path for path in (client_app / "Contents/MacOS").iterdir() if path.is_file())
+    sparkle = libroot / "Sparkle.framework/Versions/B"
+    for binary in (
+        sparkle / "Sparkle", sparkle / "Autoupdate",
+        sparkle / "Updater.app/Contents/MacOS/Updater",
+        sparkle / "XPCServices/Installer.xpc/Contents/MacOS/Installer",
+        sparkle / "XPCServices/Downloader.xpc/Contents/MacOS/Downloader",
+    ):
+        if not binary.is_file():
+            raise SystemExit(f"Missing Sparkle runtime: {binary.name}")
+        executables.append(binary)
+    run("codesign", "--verify", "--deep", "--strict", str(libroot / "Sparkle.framework"))
+    expected_feed = f"https://github.com/ahang39/MacRemote/releases/latest/download/appcast-{args.arch}.xml"
+    if info.get("SUFeedURL") != expected_feed or not info.get("SUPublicEDKey") or not info.get("SURequireSignedFeed"):
+        raise SystemExit("Invalid Sparkle update configuration")
     for executable in [*executables, *libs]:
         arches = run("lipo", "-archs", str(executable)).split()
         if args.arch not in arches:

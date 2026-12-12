@@ -45,9 +45,14 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
             Task { @MainActor in self?.reanchorSettingsAfterDisplayChange() }
         }
         MacRemoteController.shared.refresh()
+        UpdateController.shared.start()
         // Used only for a controlled in-place application update: relaunch
         // the existing native server with the same saved graphics/port settings.
-        if ProcessInfo.processInfo.arguments.contains("--start-server") {
+        let restartVersion = UserDefaults.standard.string(forKey: "RestartServerAfterUpdate")
+        let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        let restartAfterUpdate = restartVersion != nil && restartVersion == currentVersion
+        UserDefaults.standard.removeObject(forKey: "RestartServerAfterUpdate")
+        if restartAfterUpdate || ProcessInfo.processInfo.arguments.contains("--start-server") {
             DispatchQueue.main.async {
                 MacRemoteController.shared.start()
             }

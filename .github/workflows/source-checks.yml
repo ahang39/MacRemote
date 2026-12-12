@@ -19,7 +19,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Source and script checks
         shell: bash
@@ -37,7 +37,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          tools/fetch-sparkle.sh "$RUNNER_TEMP/sparkle"
           ui_sources=(
+            apps/macos/UpdateController.swift
             apps/macos/Localization.swift
             apps/macos/TextEditingMenu.swift
             apps/macos/MacRemoteDelegate.swift
@@ -56,8 +58,8 @@ jobs:
             apps/macos/EditableResolutionComboBox.swift
             apps/macos/ServerRestartPolicy.swift
           )
-          xcrun swiftc -parse-as-library -typecheck -swift-version 5 apps/macos/MacRemoteApp.swift "${ui_sources[@]}"
-          xcrun swiftc -parse-as-library -swift-version 5 "${ui_sources[@]}" tests/test_client_connect_view_model.swift -o "$RUNNER_TEMP/test-client-connect-view-model"
+          xcrun swiftc -parse-as-library -typecheck -swift-version 5 -F "$RUNNER_TEMP/sparkle" apps/macos/MacRemoteApp.swift "${ui_sources[@]}"
+          xcrun swiftc -parse-as-library -swift-version 5 -F "$RUNNER_TEMP/sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$RUNNER_TEMP/sparkle" "${ui_sources[@]}" tests/test_client_connect_view_model.swift -o "$RUNNER_TEMP/test-client-connect-view-model"
           "$RUNNER_TEMP/test-client-connect-view-model"
           xcrun swiftc -parse-as-library -typecheck -swift-version 5 \
             apps/macos/Localization.swift \

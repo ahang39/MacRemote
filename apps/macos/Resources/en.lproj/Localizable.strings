@@ -247,3 +247,4 @@
 "external.rememberCredentials" = "Remember login credentials";
 "connect.portalCredentials" = "Portal credentials";
 "connect.forgetCredentials" = "Forget login credentials";
+"update.check" = "Check for Updates…";

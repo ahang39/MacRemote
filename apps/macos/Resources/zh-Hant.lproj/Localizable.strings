@@ -247,3 +247,4 @@
 "external.rememberCredentials" = "記住登入憑證";
 "connect.portalCredentials" = "入口網站憑證";
 "connect.forgetCredentials" = "忘記登入憑證";
+"update.check" = "檢查更新…";

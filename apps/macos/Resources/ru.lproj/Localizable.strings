@@ -247,3 +247,4 @@
 "external.rememberCredentials" = "Запомнить учётные данные";
 "connect.portalCredentials" = "Учётные данные портала";
 "connect.forgetCredentials" = "Забыть учётные данные";
+"update.check" = "Проверить обновления…";

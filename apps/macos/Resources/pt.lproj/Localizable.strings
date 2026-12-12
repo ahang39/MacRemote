@@ -247,3 +247,4 @@
 "external.rememberCredentials" = "Memorizar credenciais de início de sessão";
 "connect.portalCredentials" = "Credenciais do portal";
 "connect.forgetCredentials" = "Esquecer credenciais de início de sessão";
+"update.check" = "Procurar atualizações…";

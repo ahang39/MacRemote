@@ -247,3 +247,4 @@
 "external.rememberCredentials" = "Anmeldedaten merken";
 "connect.portalCredentials" = "Portal-Anmeldedaten";
 "connect.forgetCredentials" = "Anmeldedaten vergessen";
+"update.check" = "Nach Updates suchen…";

@@ -48,6 +48,38 @@ these builds are not notarized. Follow the existing first-launch macOS
 Privacy & Security > Open Anyway procedure when needed. Do not sign
 untrusted source or unreviewed release tags.
 
+## In-app updates (Sparkle 2)
+
+MacRemote 0.9.0 and newer check the stable GitHub Release's per-architecture
+`appcast-arm64.xml` or `appcast-x86_64.xml` attachment. The existing fixed
+self-signed code-signing identity is retained. The app embeds the public
+Ed25519 update key and requires a signed feed. Sparkle's pinned upstream
+distribution is SHA-256 checked, bundled intact and re-signed inside-out.
+The outer app disables library validation for this non-Developer-ID
+distribution; its code signature and Sparkle's update signatures remain
+mandatory release checks.
+
+The stable tag workflow generates and verifies signed appcasts against the
+final DMGs before publishing the Release. The private EdDSA key is used only
+in the feed-signing step via `MACREMOTE_SPARKLE_ED_KEY`; its local backup is
+in the maintainer's Keychain. Do not regenerate it casually. Personal tests
+and prerelease tags never publish an update feed. No Pages site or extra
+update server is needed.
+
+Both the feed and full DMG must remain available. Increment CFBundleVersion
+monotonically for each new release, in both app plists. Supply a nonempty
+`docs/releases/vX.Y.Z.md` release note before tagging (use the exact tag name
+for previews). It is the single source for the GitHub Release description
+and the stable Sparkle update window; missing notes block publication. Keep automatic
+checking enabled but installation user-approved to avoid silent session
+interruption. An update replaces the entire outer app and its embedded
+client. A previously running server is restored on the new build's relaunch.
+
+Users upgrading from versions before 0.9.0 must install the DMG once to
+bootstrap Sparkle. The self-signed build remains non-notarized; real
+in-place update installation and permission continuity must be verified on
+a Mac before claiming end-to-end compatibility.
+
 ## Current quality baseline
 
 - Local full build previously passed 11/11 native tests, Swift port-preferences tests, Mach-O dependency relocation and code signing.

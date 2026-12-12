@@ -839,6 +839,10 @@ struct MacRemoteMenu: View {
                     clientUI.reloadProfiles()
                 }
                 Spacer()
+                Button(L10n.tr("update.check", default: "Check for Updates…")) {
+                    UpdateController.shared.checkForUpdates()
+                }
+                Spacer()
                 Button(L10n.tr("common.quit", default: "Quit")) {
                     controller.stop()
                     NSApplication.shared.terminate(nil)

@@ -38,7 +38,7 @@ jobs:
       matrix: ${{ steps.version.outputs.matrix }}
       artifact_prefix: ${{ steps.version.outputs.artifact_prefix }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -79,6 +79,7 @@ jobs:
           prefix="MacRemote-v$version"
           if [[ "$EVENT" == push ]]; then
             [[ "${REF_NAME%%-*}" == "v$version" ]] || { echo "Tag version mismatch"; exit 1; }
+            test -s "docs/releases/$REF_NAME.md" || { echo "Missing release notes"; exit 1; }
           else
             prefix="$prefix-test-${source_sha:0:7}"
           fi
@@ -100,7 +101,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.validate.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           ref: ${{ needs.validate.outputs.source_sha }}
@@ -119,7 +120,7 @@ jobs:
           apps=(.build/output/MacRemote-*.app)
           [[ "${#apps[@]}" == 1 && -d "${apps[0]}" ]]
           tar -czf "$RUNNER_TEMP/MacRemote.app.tar.gz" -C .build/output "${apps[0]##*/}"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-app-${{ matrix.arch }}
           path: ${{ runner.temp }}/MacRemote.app.tar.gz
@@ -135,10 +136,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.validate.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: unsigned-app-${{ matrix.arch }}
           path: ${{ runner.temp }}/unsigned
@@ -221,10 +222,12 @@ jobs:
             [[ -f "$dylib" ]] && sign "$dylib"
           done
           sign --entitlements apps/macos/server-dev.entitlements "$app/Contents/MacOS/macremote-server"
-          for binary in macremote-display-overrides macremote-display-activate MacRemote; do
+          for binary in macremote-display-overrides macremote-display-activate; do
             sign "$app/Contents/MacOS/$binary"
           done
-          sign "$app"
+          tools/sign-sparkle.sh "$app/Contents/Frameworks/Sparkle.framework" --timestamp=none --keychain "$keychain" --sign "$fingerprint"
+          sign --entitlements apps/macos/server-dev.entitlements "$app/Contents/MacOS/MacRemote"
+          sign --entitlements apps/macos/server-dev.entitlements "$app"
           codesign --verify --deep --strict "$app"
           codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "Authority=$signer"
           # Audit and package before the temporary trust/keychain are removed.
@@ -235,12 +238,49 @@ jobs:
           shasum -a 256 "$name" > "$name.sha256"
       # Run the signed client only after the signing step has removed the
       # temporary private key and credentials.
-      - name: Verify signed client runtime
+      - name: Verify signed app and client runtime
         shell: bash
         run: |
           set -euo pipefail
           apps=("$RUNNER_TEMP"/app/MacRemote-*.app)
+          "${apps[0]}/Contents/MacOS/MacRemote" --update-self-test
           "${apps[0]}/Contents/Helpers/MacRemoteClient.app/Contents/MacOS/MacRemoteClient" --crypto-self-test
+      - name: Fetch pinned Sparkle signing tools
+        if: github.event_name == 'push' && needs.validate.outputs.prerelease == 'false'
+        run: tools/fetch-sparkle.sh "$RUNNER_TEMP/sparkle"
+      - name: Sign stable update feed and DMG
+        if: github.event_name == 'push' && needs.validate.outputs.prerelease == 'false'
+        shell: bash
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.MACREMOTE_SPARKLE_ED_KEY }}
+          ARCH: ${{ matrix.arch }}
+          TAG: ${{ github.ref_name }}
+          ARTIFACT_PREFIX: ${{ needs.validate.outputs.artifact_prefix }}
+        run: |
+          set -euo pipefail
+          [[ -n "$SPARKLE_ED_KEY" ]]
+          tools="$RUNNER_TEMP/sparkle/bin"
+          archive_dir="$RUNNER_TEMP/appcast-input"
+          mkdir "$archive_dir"
+          cp "$RUNNER_TEMP/release/$ARTIFACT_PREFIX-macos-$ARCH.dmg" "$archive_dir/"
+          notes="docs/releases/$TAG.md"
+          cp "$notes" "$archive_dir/$ARTIFACT_PREFIX-macos-$ARCH.md"
+          printf '%s' "$SPARKLE_ED_KEY" | "$tools/generate_appcast" --ed-key-file - \
+            --maximum-deltas 0 --embed-release-notes --download-url-prefix "https://github.com/ahang39/MacRemote/releases/download/$TAG/" \
+            --link "https://github.com/ahang39/MacRemote/releases/tag/$TAG" \
+            -o "$archive_dir/appcast-$ARCH.xml" "$archive_dir"
+          printf '%s' "$SPARKLE_ED_KEY" | "$tools/sign_update" --ed-key-file - --verify "$archive_dir/appcast-$ARCH.xml"
+          signature=$(python3 tools/verify-appcast.py "$archive_dir/appcast-$ARCH.xml" "$archive_dir/$ARTIFACT_PREFIX-macos-$ARCH.dmg" "$TAG")
+          printf '%s' "$SPARKLE_ED_KEY" | "$tools/sign_update" --ed-key-file - --verify "$archive_dir/$ARTIFACT_PREFIX-macos-$ARCH.dmg" "$signature"
+          cp "$archive_dir/appcast-$ARCH.xml" "$RUNNER_TEMP/release/"
+      - name: Upload signed appcast directly
+        if: github.event_name == 'push' && needs.validate.outputs.prerelease == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/release/appcast-${{ matrix.arch }}.xml
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload signed DMG directly
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -263,9 +303,19 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: MacRemote-v*-macos-*.dmg*
+          merge-multiple: true
+          path: release
+      - name: Download stable signed feeds
+        if: needs.validate.outputs.prerelease == 'false'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: appcast-*.xml
           merge-multiple: true
           path: release
       - name: Verify both architectures and publish
@@ -291,10 +341,15 @@ jobs:
           if [[ "$PRERELEASE" == true ]]; then
             flags+=(--prerelease)
           else
+            for arch in arm64 x86_64; do
+              test -s "appcast-$arch.xml"
+              files+=("appcast-$arch.xml")
+            done
             edit_flags+=(--latest)
           fi
+          test -s "../docs/releases/$TAG.md"
           # Draft first: a failed asset upload never exposes a partial release.
           # Existing releases are not overwritten.
           gh release create "$TAG" "${files[@]}" --repo "$REPO" --verify-tag --draft \
-            --title "$TAG" --generate-notes "${flags[@]}"
+            --title "$TAG" --notes-file "../docs/releases/$TAG.md" "${flags[@]}"
           gh release edit "$TAG" --repo "$REPO" "${edit_flags[@]}"

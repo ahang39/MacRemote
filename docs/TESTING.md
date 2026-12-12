@@ -202,3 +202,18 @@ Before release, validate with an authorized RD Gateway and test host:
 Do not commit portal URLs, session credentials, private host names or raw
 authentication logs. A successful offline settings self-test is not an
 end-to-end gateway compatibility result.
+
+
+## Application update acceptance
+
+- Both signed release DMGs contain the pinned Sparkle framework, its helpers,
+  the matching architecture feed URL, public EdDSA key and required signed-feed policy.
+- Stable publication requires both signed feeds; manual builds and previews
+  never publish appcasts. Validate feed version, download URL, length and EdDSA signature.
+- On an installed build, Check for Updates opens Sparkle's native UI. A valid
+  newer signed release installs only after user approval, relaunches the full
+  bundle, and retains preferences, Keychain credentials and default-handler identity.
+- Reject altered feed or DMG. Verify the server restarts only if it was running
+  before the approved update. Close active remote sessions before installation.
+- Test on Apple Silicon and Intel where available; a successful CI package is
+  not by itself an end-to-end in-app upgrade test.
