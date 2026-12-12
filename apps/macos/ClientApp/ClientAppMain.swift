@@ -327,7 +327,7 @@ private struct StandaloneQuickConnectView: View {
     @ObservedObject var model: StandaloneQuickConnectModel
     let onConnect: (ClientLaunchPayload) -> Void
 
-    private let accent = Color(red: 0.831, green: 0.529, blue: 0.322)
+    private let accent = Color(red: 0.98, green: 0.50, blue: 0.20)
 
     init(
         initialHost: String,
@@ -352,7 +352,7 @@ private struct StandaloneQuickConnectView: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
-                    .background(LinearGradient(colors: [accent.opacity(0.95), accent.opacity(0.7)],
+                    .background(LinearGradient(colors: [accent, accent.opacity(0.72)],
                                                startPoint: .topLeading, endPoint: .bottomTrailing),
                                 in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .shadow(color: accent.opacity(0.35), radius: 6, y: 2)
@@ -394,7 +394,7 @@ private struct StandaloneQuickConnectView: View {
                 .textFieldStyle(.roundedBorder)
 
             Text(model.accountType.helperHint)
-                .font(.caption2)
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 
             Picker(L10n.tr("tab.mode", default: "Mode"), selection: $model.mode) {
@@ -407,12 +407,12 @@ private struct StandaloneQuickConnectView: View {
             Text(model.mode == .high
                  ? L10n.tr("client.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · native HiDPI")
                  : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
-                .font(.caption)
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
 
             if let errorText = model.errorText {
                 Text(errorText)
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundStyle(.red)
             }
 

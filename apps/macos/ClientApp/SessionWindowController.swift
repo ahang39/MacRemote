@@ -407,8 +407,8 @@ private final class HUDState: ObservableObject {
 // MARK: - Floating Capsule HUD & Mini Telemetry Badge
 
 private enum HUDTheme {
-    static let accent = Color(red: 0.831, green: 0.529, blue: 0.322)
-    static let glassFill = Color(red: 0.08, green: 0.08, blue: 0.09, opacity: 0.78)
+    static let accent = Color(red: 0.98, green: 0.50, blue: 0.20)
+    static let glassFill = Color(red: 0.07, green: 0.07, blue: 0.08, opacity: 0.72)
     static let glassStroke = Color.white.opacity(0.14)
     static let divider = Color.white.opacity(0.14)
     static let primaryText = Color.white.opacity(0.95)

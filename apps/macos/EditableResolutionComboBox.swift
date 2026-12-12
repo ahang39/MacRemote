@@ -15,21 +15,21 @@ struct ResolutionInputRow: View {
         HStack(spacing: 4) {
             TextField(L10n.tr("resolution.width.placeholder", default: "Width"), text: $widthText)
                 .textFieldStyle(.roundedBorder)
-                .font(.callout.monospacedDigit())
+                .font(.system(size: 13).monospacedDigit())
                 .multilineTextAlignment(.trailing)
                 .frame(width: 56)
                 .onSubmit(onSubmit)
                 .accessibilityLabel(L10n.tr("resolution.width.a11y", default: "RDP output width"))
 
             Text("×")
-                .font(.callout)
+                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .fixedSize()
                 .accessibilityHidden(true)
 
             TextField(L10n.tr("resolution.height.placeholder", default: "Height"), text: $heightText)
                 .textFieldStyle(.roundedBorder)
-                .font(.callout.monospacedDigit())
+                .font(.system(size: 13).monospacedDigit())
                 .multilineTextAlignment(.trailing)
                 .frame(width: 56)
                 .onSubmit(onSubmit)
@@ -49,7 +49,7 @@ struct ResolutionInputRow: View {
                 }
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .frame(width: 20, height: 22)
             }
             .menuStyle(.borderlessButton)

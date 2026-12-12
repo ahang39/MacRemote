@@ -272,21 +272,26 @@ struct ExternalLaunchConfirmationView: View {
     let onConfirm: (ClientLaunchPayload, Bool) -> Void
     let onCancel: () -> Void
 
-    private let accent = Color(red: 0.831, green: 0.529, blue: 0.322)
+    private let accent = Color(red: 0.98, green: 0.50, blue: 0.20)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 Image(systemName: model.matchedProfile == nil ? "shield.lefthalf.filled" : "checkmark.shield.fill")
-                    .font(.title2)
-                    .foregroundStyle(accent)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(LinearGradient(colors: [accent, accent.opacity(0.72)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .shadow(color: accent.opacity(0.35), radius: 6, y: 2)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.matchedProfile == nil
                          ? L10n.tr("external.title.untrusted", default: "Confirm External RDP Connection")
                          : L10n.tr("external.title.saved", default: "Connect to Saved Host"))
-                        .font(.headline)
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
                     Text(L10n.tr("external.source", default: "Source: %@", model.request.sourceLabel))
-                        .font(.caption)
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -297,15 +302,15 @@ struct ExternalLaunchConfirmationView: View {
                     row(L10n.tr("external.row.rdGateway", default: "RD Gateway"), gateway.endpointLabel)
                     if gateway.requiresPortal {
                         Text(L10n.tr("external.gateway.portal", default: "Portal authentication · Session only"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
                     } else if gateway.useSameCredentials {
                         Text(L10n.tr("external.gateway.sameCredentials", default: "Use the same credentials for the gateway and remote host"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                 }
                 if !model.request.canConnect {
                     Text(L10n.tr("external.gateway.unsupported", default: "Unsupported gateway configuration or missing portal authorization."))
-                        .font(.caption).foregroundStyle(.red)
+                        .font(.system(size: 12)).foregroundStyle(.red)
                 }
                 row(L10n.tr("external.row.localDrives", default: "Local drives"), model.request.driveRedirectionRequested
                     ? L10n.tr("external.row.drivesBlocked", default: "Requested by file · Blocked for safety")
@@ -350,7 +355,7 @@ struct ExternalLaunchConfirmationView: View {
                 .textFieldStyle(.roundedBorder)
 
             Text(model.accountType.helperHint)
-                .font(.caption2)
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -365,7 +370,7 @@ struct ExternalLaunchConfirmationView: View {
                 Text(model.mode == .high
                      ? L10n.tr("external.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · HiDPI")
                      : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
-                    .font(.caption2)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
 
@@ -374,7 +379,7 @@ struct ExternalLaunchConfirmationView: View {
                    : L10n.tr("external.saveWhitelist", default: "Save host to trusted whitelist"),
                    isOn: $model.remember)
                 .toggleStyle(.checkbox)
-                .font(.caption)
+                .font(.system(size: 12))
 
             HStack {
                 Button(L10n.tr("common.cancel", default: "Cancel"), action: onCancel)
@@ -397,11 +402,11 @@ struct ExternalLaunchConfirmationView: View {
     private func row(_ label: String, _ value: String) -> some View {
         HStack {
             Text(label)
-                .font(.caption)
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
             Spacer(minLength: 8)
             Text(value)
-                .font(.caption.weight(.medium))
+                .font(.system(size: 12, weight: .medium))
                 .lineLimit(1)
         }
     }

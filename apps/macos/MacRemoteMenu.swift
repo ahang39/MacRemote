@@ -23,7 +23,7 @@ struct MacRemoteMenu: View {
     @ObservedObject private var remote = RemoteClientSettings.shared
     @ObservedObject private var clientUI = ClientConnectViewModel.shared
 
-    private let accent = Color(red: 0.831, green: 0.529, blue: 0.322)
+    private let accent = Color(red: 0.98, green: 0.50, blue: 0.20)
 
     private var draftOutput: String { display.draftOutputText }
     private var draftScaleStep: Int { display.draftScaleStep }
@@ -86,7 +86,7 @@ struct MacRemoteMenu: View {
         HStack(spacing: 11) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(LinearGradient(colors: [accent.opacity(0.95), accent.opacity(0.7)],
+                    .fill(LinearGradient(colors: [accent, accent.opacity(0.72)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 36, height: 36)
                     .shadow(color: accent.opacity(0.35), radius: 6, y: 2)
@@ -98,7 +98,7 @@ struct MacRemoteMenu: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("MacRemote")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
                 HStack(spacing: 5) {
                     Circle()
                         .fill(controller.isRunning ? Color.green : Color.secondary.opacity(0.5))
@@ -106,7 +106,7 @@ struct MacRemoteMenu: View {
                         .shadow(color: controller.isRunning ? .green.opacity(0.6) : .clear, radius: 3)
                         .accessibilityHidden(true)
                     Text("\(controller.statusText) · \(controller.account)")
-                        .font(.caption)
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -137,7 +137,7 @@ struct MacRemoteMenu: View {
                     .foregroundStyle(accent)
                     .accessibilityHidden(true)
                 Text(L10n.tr("permission.banner.title", default: "Screen Recording permission required"))
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundStyle(.primary)
                 Spacer(minLength: 4)
                 Button(L10n.tr("permission.banner.enable", default: "Enable")) { controller.requestScreenCapturePermission() }
@@ -189,12 +189,12 @@ struct MacRemoteMenu: View {
                      : (controller.isRunning
                         ? L10n.tr("session.waitingClient", default: "Waiting for client")
                         : L10n.tr("session.serverStopped", default: "Server stopped")))
-                    .font(.caption.weight(.medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(connected ? .primary : .secondary)
                 Spacer(minLength: 6)
                 if let telemetry = telemetrySummary {
                     Text(telemetry)
-                        .font(.caption.monospacedDigit())
+                        .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .help(L10n.tr("telemetry.help", default: "Server outbound payload (video + audio), sent FPS, and RDPGFX frame-ACK RTT."))
@@ -224,14 +224,14 @@ struct MacRemoteMenu: View {
 
                 if let session, session.isLegacyColorDepth {
                     Text(L10n.tr("session.legacyColorDepth", default: "16-bit client · Reconnect with 32-bit color for H.264."))
-                        .font(.caption2)
+                        .font(.system(size: 11))
                         .foregroundStyle(accent)
                 } else {
                     let scope = connected
                         ? L10n.tr("session.scope.thisDevice", default: "This device")
                         : L10n.tr("session.scope.defaultNew", default: "Default for new devices")
                     Text("\(mode.summary) · \(scope)")
-                        .font(.caption2)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -275,7 +275,7 @@ struct MacRemoteMenu: View {
                                     : L10n.tr("session.audio.volumePercent", default: "%d percent", volume))
 
                 Text("\(volume)%")
-                    .font(.caption.monospacedDigit())
+                    .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .frame(minWidth: 32, alignment: .trailing)
             }
@@ -293,7 +293,7 @@ struct MacRemoteMenu: View {
                 Spacer()
                 if let actual = display.actualMode {
                     Text(L10n.tr("display.macCurrent", default: "Mac %@", actual.label))
-                        .font(.caption2.monospacedDigit())
+                        .font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(.tertiary)
                 }
             }
@@ -311,7 +311,7 @@ struct MacRemoteMenu: View {
                     }
                 )
             }
-            .font(.callout)
+            .font(.system(size: 13))
 
             HStack(spacing: 8) {
                 Label(L10n.tr("display.uiScale", default: "UI scale"), systemImage: "textformat.size")
@@ -330,11 +330,11 @@ struct MacRemoteMenu: View {
                 .accessibilityLabel(L10n.tr("display.macInterfaceScale", default: "Mac interface scale"))
                 .help(L10n.tr("display.scaleHelp", default: "Non-linear scale levels. Existing close-enough HiDPI modes are preferred."))
             }
-            .font(.callout)
+            .font(.system(size: 13))
 
             if let matched = draftMatch, matched.isReused {
                 Text(L10n.tr("display.reusingHiDPI", default: "Reusing %@ HiDPI (%.1f%%)", matched.selected.label, matched.actualPercent))
-                    .font(.caption2)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
 
@@ -361,27 +361,27 @@ struct MacRemoteMenu: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(accent)
-            .controlSize(.regular)
+            .controlSize(.large)
             .disabled(!canConfirmDisplayAction)
 
             switch displayAction {
             case .restartRequired:
                 let modeLabel = draftMode?.label ?? L10n.tr("display.hint.modeFallback", default: "mode")
                 Text(L10n.tr("display.hint.restartRequired", default: "HiDPI %@ created · restart Mac to load, then apply.", modeLabel))
-                    .font(.caption2)
+                    .font(.system(size: 11))
                     .foregroundStyle(accent)
             case .unsupported:
                 let modeLabel = draftMode?.label ?? L10n.tr("display.hint.thisFallback", default: "this")
                 Text(L10n.tr("display.hint.unsupported", default: "macOS did not load %@ HiDPI mode. Choose another scale.", modeLabel))
-                    .font(.caption2)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             case .protectedDisplay:
                 Text(L10n.tr("display.hint.protected", default: "Custom HiDPI modes are disabled on built-in and virtual displays to protect native display settings. Choose an available scale."))
-                    .font(.caption2)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             case .install:
                 Text(L10n.tr("display.hint.installAdmin", default: "Requires one-time administrator authorization."))
-                    .font(.caption2)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             case .apply, .applied, .invalid:
                 EmptyView()
@@ -419,15 +419,15 @@ struct MacRemoteMenu: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .font(.callout)
+            .font(.system(size: 13))
             .padding(.top, 6)
         } label: {
             HStack {
                 Text(L10n.tr("server.settingsTitle", default: "Server settings"))
-                    .font(.caption.weight(.medium))
+                    .font(.system(size: 12, weight: .medium))
                 Spacer()
                 Text("TCP \(controller.port) · TLS + PAM")
-                    .font(.caption2.monospacedDigit())
+                    .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
@@ -441,6 +441,7 @@ struct MacRemoteMenu: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        .controlSize(.large)
         .accessibilityLabel(L10n.tr("tab.sectionA11y", default: "MacRemote section"))
     }
 
@@ -450,7 +451,7 @@ struct MacRemoteMenu: View {
                 HStack(spacing: 6) {
                     TextField(L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"), text: $clientUI.address)
                         .textFieldStyle(.roundedBorder)
-                        .font(.callout)
+                        .font(.system(size: 13))
                         .onSubmit { clientUI.connectQuick() }
 
                     if clientUI.editingProfileID == nil {
@@ -492,7 +493,7 @@ struct MacRemoteMenu: View {
                     .accessibilityLabel(L10n.tr("connect.clientBandwidthMode", default: "Client bandwidth mode"))
 
                     Text(clientUI.bandwidthMode.clientSummary)
-                        .font(.caption2)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -533,7 +534,7 @@ struct MacRemoteMenu: View {
                         Text(clientUI.editingProfileID == nil
                              ? clientUI.accountType.helperHint
                              : L10n.tr("connect.editPasswordHint", default: "Leave password empty to keep it for the same host and account. Changing either clears the saved password."))
-                            .font(.caption2)
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
@@ -547,21 +548,21 @@ struct MacRemoteMenu: View {
                             }
                         }
                     }
-                    .font(.callout)
+                    .font(.system(size: 13))
                     .padding(.top, 4)
                 } label: {
                     HStack {
                         Text(L10n.tr("connect.credentials", default: "Credentials"))
-                            .font(.caption.weight(.medium))
+                            .font(.system(size: 12, weight: .medium))
                         Spacer()
                         if let rdpPath = clientUI.rdpFilePath {
                             Text(URL(fileURLWithPath: rdpPath).lastPathComponent)
-                                .font(.caption2)
+                                .font(.system(size: 11))
                                 .foregroundStyle(accent)
                                 .lineLimit(1)
                         } else if !clientUI.username.isEmpty {
                             Text(clientUI.username)
-                                .font(.caption2)
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -572,19 +573,19 @@ struct MacRemoteMenu: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: clientUI.editingProfileID == nil ? "plus.circle.fill" : "pencil.circle.fill")
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundStyle(accent)
                 Text(clientUI.editingProfile.map {
                     L10n.tr("connect.editingComputer", default: "Editing %@", $0.displayTitle)
                 } ?? L10n.tr("connect.newConnection", default: "New connection"))
-                    .font(.caption.weight(.medium))
+                    .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                 Spacer()
                 if !clientUI.quickConnectExpanded {
                     Text(clientUI.editingProfileID == nil
                          ? L10n.tr("connect.hostOrDropRDP", default: "Host or drop .rdp")
                          : L10n.tr("connect.unsavedEdit", default: "Unsaved edit"))
-                        .font(.caption2)
+                        .font(.system(size: 11))
                         .foregroundStyle(clientUI.editingProfileID == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent))
                 }
             }
@@ -631,16 +632,16 @@ struct MacRemoteMenu: View {
                                         .frame(width: 6, height: 6)
                                 }
                                 Text(profile.displayTitle)
-                                    .font(.callout.weight(.medium))
+                                    .font(.system(size: 13, weight: .medium))
                                     .lineLimit(1)
                             }
                             Text(account.isEmpty ? profile.endpointLabel : "\(profile.endpointLabel) · \(account)")
-                                .font(.caption2)
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                             if let gateway = profile.gateway, profile.requiresPortal {
                                 Text(gateway.endpointLabel)
-                                    .font(.caption2)
+                                    .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -676,7 +677,7 @@ struct MacRemoteMenu: View {
                                 clientUI.toggleProfileMode(profile)
                             } label: {
                                 Text(profile.bandwidthMode.compactLabel)
-                                    .font(.caption2.weight(.medium))
+                                    .font(.system(size: 11, weight: .medium))
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
@@ -686,7 +687,7 @@ struct MacRemoteMenu: View {
                                 clientUI.connectSaved(profile)
                             } label: {
                                 Image(systemName: "play.fill")
-                                    .font(.caption)
+                                    .font(.system(size: 12))
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(accent)
@@ -703,7 +704,7 @@ struct MacRemoteMenu: View {
                                 }
                             } label: {
                                 Image(systemName: "ellipsis.circle")
-                                    .font(.callout)
+                                    .font(.system(size: 13))
                             }
                             .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
@@ -740,15 +741,15 @@ struct MacRemoteMenu: View {
 
         return HStack(spacing: 8) {
             Image(systemName: "link.circle.fill")
-                .font(.callout)
+                .font(.system(size: 13))
                 .foregroundStyle(takenOver ? accent : .secondary)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(L10n.tr("handler.title", default: "Default RDP app"))
-                    .font(.caption.weight(.medium))
+                    .font(.system(size: 12, weight: .medium))
                 Text(clientUI.handlerSnapshot.summaryLabel)
-                    .font(.caption2)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -780,7 +781,7 @@ struct MacRemoteMenu: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 12) {
             headerBar
             tabPicker
 
@@ -827,12 +828,13 @@ struct MacRemoteMenu: View {
                     Label(L10n.tr("common.quit", default: "Quit"), systemImage: "power")
                 }
             }
-            .font(.caption.weight(.medium))
+            .font(.system(size: 12, weight: .medium))
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
         }
-        .frame(width: 340)
-        .padding(16)
+        .frame(width: 360)
+        .padding(18)
+        .background(LinearGradient(colors: [accent.opacity(0.10), .clear], startPoint: .top, endPoint: .center))
         .animation(.snappy(duration: 0.22), value: clientUI.selectedTab)
         .onAppear {
             display.reloadSelection()
@@ -860,9 +862,9 @@ private struct ModernCard: ViewModifier {
     var highlightWidth: CGFloat
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         content
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 13)
             .padding(.vertical, vertical)
             .background(shape.fill(Color.primary.opacity(0.045)))
             .background(shape.fill(.background.opacity(0.35)).shadow(color: .black.opacity(0.08), radius: 4, y: 1))
@@ -877,7 +879,7 @@ private struct ModernCard: ViewModifier {
 }
 
 extension View {
-    func modernCard(vertical: CGFloat = 12, highlight: Color? = nil, highlightWidth: CGFloat = 1.2) -> some View {
+    func modernCard(vertical: CGFloat = 13, highlight: Color? = nil, highlightWidth: CGFloat = 1.2) -> some View {
         modifier(ModernCard(vertical: vertical, highlight: highlight, highlightWidth: highlightWidth))
     }
 }
@@ -891,7 +893,7 @@ private struct SectionTitle: View {
     }
     var body: some View {
         Label(title, systemImage: systemImage)
-            .font(.caption.weight(.semibold))
+            .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.secondary)
             .labelStyle(.titleAndIcon)
     }
@@ -906,7 +908,7 @@ private struct StatusBanner: View {
                 .foregroundStyle(isError ? Color.red : Color.secondary)
                 .accessibilityHidden(true)
             Text(text)
-                .font(.caption)
+                .font(.system(size: 12))
                 .foregroundStyle(isError ? Color.red : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
