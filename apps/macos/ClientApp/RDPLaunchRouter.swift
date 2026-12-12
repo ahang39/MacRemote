@@ -325,14 +325,16 @@ struct ExternalLaunchConfirmationView: View {
             }
 
             MRGroup {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $model.accountType) {
-                        ForEach(ClientAccountType.allCases) { type in
-                            Text(type.shortLabel).tag(type)
-                        }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        MRSegmentedControl(
+                            options: ClientAccountType.allCases,
+                            selection: $model.accountType,
+                            title: \.shortLabel
+                        )
+                        .accessibilityLabel(L10n.tr("connect.accountType", default: "Account type"))
+                        MRHelpTip(text: model.accountType.helperHint)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
 
                     if model.accountType == .domain {
                         HStack(spacing: 8) {
@@ -357,31 +359,23 @@ struct ExternalLaunchConfirmationView: View {
                                         onConfirm(model.makePayload(), model.remember)
                                     }
                                 })
-
-                    Text(model.accountType.helperHint)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .mrRow(vertical: 10)
+                .mrRow(vertical: 12)
 
                 MRDivider()
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Picker(L10n.tr("session.bandwidthMode", default: "Bandwidth mode"), selection: $model.mode) {
-                        ForEach(BandwidthMode.allCases) { option in
-                            Text(option.shortLabel).tag(option)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                VStack(alignment: .leading, spacing: 8) {
+                    MRSegmentedControl(
+                        options: BandwidthMode.allCases,
+                        selection: $model.mode,
+                        title: \.shortLabel
+                    )
+                    .accessibilityLabel(L10n.tr("session.bandwidthMode", default: "Bandwidth mode"))
 
-                    Text(model.mode == .high
-                         ? L10n.tr("external.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · HiDPI")
-                         : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap"))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    let detail = model.mode == .high
+                        ? L10n.tr("external.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · HiDPI")
+                        : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap")
+                    MRSpecChipRow(items: detail.components(separatedBy: " · "))
                 }
                 .mrRow(vertical: 10)
 

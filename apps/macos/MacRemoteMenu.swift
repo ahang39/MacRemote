@@ -17,11 +17,23 @@ enum PopoverTab: String, CaseIterable, Identifiable {
     }
 }
 
+enum PopoverRoute: Equatable {
+    case main
+    case serverSettings
+    case credentials
+}
+
 struct MacRemoteMenu: View {
     @ObservedObject private var controller = MacRemoteController.shared
     @ObservedObject private var display = DisplayOutputSettings.shared
     @ObservedObject private var remote = RemoteClientSettings.shared
     @ObservedObject private var clientUI = ClientConnectViewModel.shared
+
+    private func navigate(to next: PopoverRoute) {
+        withAnimation(.snappy(duration: 0.22)) {
+            clientUI.route = next
+        }
+    }
 
     private var draftOutput: String { display.draftOutputText }
     private var draftScaleStep: Int { display.draftScaleStep }
@@ -133,14 +145,12 @@ struct MacRemoteMenu: View {
     }
 
     private var tabPicker: some View {
-        Picker(L10n.tr("tab.mode", default: "Mode"), selection: $clientUI.selectedTab) {
-            ForEach(PopoverTab.allCases) { tab in
-                Text(tab.title).tag(tab)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.large)
+        MRSegmentedControl(
+            options: PopoverTab.allCases,
+            selection: $clientUI.selectedTab,
+            title: \.title,
+            height: 32
+        )
         .accessibilityLabel(L10n.tr("tab.sectionA11y", default: "MacRemote section"))
     }
 
@@ -173,6 +183,10 @@ struct MacRemoteMenu: View {
         let volume = selection?.audio.volume ?? 100
         let muted = selection?.audio.muted ?? false
         let mode = activeBandwidthMode
+        let specChips = mode.summary
+            .components(separatedBy: " · ")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
 
         return MRSection(title: L10n.tr("session.sectionTitle", default: "Session")) {
             if let telemetry = telemetrySummary {
@@ -191,47 +205,44 @@ struct MacRemoteMenu: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(connected ? .primary : .secondary)
                 Spacer(minLength: 6)
-                Text(connected
-                     ? L10n.tr("session.scope.thisDevice", default: "This device")
-                     : L10n.tr("session.scope.defaultNew", default: "Default for new devices"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                MRStatusPill(
+                    text: connected
+                        ? L10n.tr("session.scope.thisDevice", default: "This device")
+                        : L10n.tr("session.scope.defaultNew", default: "Default for new devices"),
+                    tone: connected ? .success : .neutral
+                )
             }
             .mrRow()
 
             MRDivider()
 
-            VStack(alignment: .leading, spacing: 6) {
-                Picker(L10n.tr("session.bandwidthMode", default: "Bandwidth mode"), selection: Binding(
-                    get: { mode },
-                    set: { next in
-                        if let selection {
-                            remote.update(.bandwidth(next), for: selection.key,
-                                          serverPID: controller.servingProcessID,
-                                          defaultMode: controller.defaultBandwidthMode)
-                        } else {
-                            controller.defaultBandwidthMode = next
+            VStack(alignment: .leading, spacing: 8) {
+                MRSegmentedControl(
+                    options: BandwidthMode.allCases,
+                    selection: Binding(
+                        get: { mode },
+                        set: { next in
+                            if let selection {
+                                remote.update(.bandwidth(next), for: selection.key,
+                                              serverPID: controller.servingProcessID,
+                                              defaultMode: controller.defaultBandwidthMode)
+                            } else {
+                                controller.defaultBandwidthMode = next
+                            }
                         }
-                    }
-                )) {
-                    ForEach(BandwidthMode.allCases) { option in
-                        Text(option.shortLabel).tag(option)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                    ),
+                    title: \.shortLabel
+                )
                 .accessibilityLabel(L10n.tr("session.bandwidthMode", default: "Bandwidth mode"))
 
                 if let session, session.isLegacyColorDepth {
-                    Text(L10n.tr("session.legacyColorDepth", default: "16-bit client · Reconnect with 32-bit color for H.264."))
-                        .font(.system(size: 11))
-                        .foregroundStyle(MR.accentText)
+                    MRBanner(
+                        text: L10n.tr("session.legacyColorDepth", default: "16-bit client · Reconnect with 32-bit color for H.264."),
+                        tone: .accent,
+                        icon: "exclamationmark.triangle.fill"
+                    )
                 } else {
-                    Text(mode.summary)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    MRSpecChipRow(items: specChips)
                 }
             }
             .mrRow(vertical: 10)
@@ -289,7 +300,14 @@ struct MacRemoteMenu: View {
     }
 
     private var displaySection: some View {
-        MRSection(title: L10n.tr("display.sectionTitle", default: "Display")) {
+        let scaleHelp: String = {
+            if let matched = draftMatch, matched.isReused {
+                return L10n.tr("display.reusingHiDPI", default: "Reusing %@ HiDPI (%.1f%%)", matched.selected.label, matched.actualPercent)
+            }
+            return L10n.tr("display.scaleHelp", default: "Non-linear scale levels. Existing close-enough HiDPI modes are preferred.")
+        }()
+
+        return MRSection(title: L10n.tr("display.sectionTitle", default: "Display")) {
             if let actual = display.actualMode {
                 Text(L10n.tr("display.macCurrent", default: "Mac %@", actual.label))
             }
@@ -328,35 +346,22 @@ struct MacRemoteMenu: View {
                 .pickerStyle(.menu)
                 .fixedSize()
                 .accessibilityLabel(L10n.tr("display.macInterfaceScale", default: "Mac interface scale"))
-                .help(L10n.tr("display.scaleHelp", default: "Non-linear scale levels. Existing close-enough HiDPI modes are preferred."))
+                .help(scaleHelp)
             }
             .mrRow()
 
             MRDivider()
 
-            VStack(alignment: .leading, spacing: 6) {
-                Button(action: performDisplayAction) {
-                    HStack(spacing: 6) {
-                        if display.isActivating {
-                            ProgressView().controlSize(.small)
-                        }
-                        Text(displayActionLabel)
+            Button(action: performDisplayAction) {
+                HStack(spacing: 6) {
+                    if display.isActivating {
+                        ProgressView().controlSize(.small)
                     }
-                }
-                .buttonStyle(MRPrimaryButtonStyle())
-                .disabled(!canConfirmDisplayAction)
-
-                if let hint = displayHint {
-                    Text(hint.text)
-                        .font(.system(size: 11))
-                        .foregroundStyle(hint.accent ? AnyShapeStyle(MR.accentText) : AnyShapeStyle(.secondary))
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if let matched = draftMatch, matched.isReused {
-                    Text(L10n.tr("display.reusingHiDPI", default: "Reusing %@ HiDPI (%.1f%%)", matched.selected.label, matched.actualPercent))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    Text(displayActionLabel)
                 }
             }
+            .buttonStyle(MRPrimaryButtonStyle())
+            .disabled(!canConfirmDisplayAction)
             .mrRow(vertical: 10)
         }
     }
@@ -380,7 +385,9 @@ struct MacRemoteMenu: View {
 
     private var serverSection: some View {
         MRGroup {
-            MRDisclosureRow(isExpanded: $remote.serverDetailsExpanded) {
+            MRNavigationRow {
+                navigate(to: .serverSettings)
+            } label: {
                 Text(L10n.tr("server.settingsTitle", default: "Server settings"))
                     .font(.system(size: 13))
                     .foregroundStyle(.primary)
@@ -390,9 +397,19 @@ struct MacRemoteMenu: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+        }
+    }
 
-            if remote.serverDetailsExpanded {
-                MRDivider()
+    private var serverSettingsSubpage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            MRSubpageHeader(
+                backTitle: PopoverTab.share.title,
+                title: L10n.tr("server.settingsTitle", default: "Server settings")
+            ) {
+                navigate(to: .main)
+            }
+
+            MRGroup {
                 HStack {
                     Text(L10n.tr("server.listenPort", default: "Listen port"))
                     Spacer()
@@ -406,15 +423,28 @@ struct MacRemoteMenu: View {
                 }
                 .font(.system(size: 13))
                 .mrRow()
+
                 MRDivider()
+
                 valueRow(L10n.tr("server.authentication", default: "Authentication"),
                          L10n.tr("server.authValue", default: "TLS + Mac password"))
+
                 MRDivider()
-                valueRow(L10n.tr("server.screenRecording", default: "Screen recording"),
-                         controller.screenCaptureGranted.map {
-                             $0 ? L10n.tr("server.permission.granted", default: "Granted")
-                                : L10n.tr("server.permission.needed", default: "Needed")
-                         } ?? L10n.tr("server.permission.unavailable", default: "Unavailable"))
+
+                HStack {
+                    Text(L10n.tr("server.screenRecording", default: "Screen recording"))
+                        .font(.system(size: 13))
+                    Spacer(minLength: 8)
+                    let granted = controller.screenCaptureGranted
+                    MRStatusPill(
+                        text: granted.map {
+                            $0 ? L10n.tr("server.permission.granted", default: "Granted")
+                               : L10n.tr("server.permission.needed", default: "Needed")
+                        } ?? L10n.tr("server.permission.unavailable", default: "Unavailable"),
+                        tone: granted == true ? .success : (granted == false ? .accent : .neutral)
+                    )
+                }
+                .mrRow()
             }
         }
     }
@@ -440,7 +470,7 @@ struct MacRemoteMenu: View {
         if !profiles.isEmpty {
             MRSection(title: title) {
                 ForEach(Array(profiles.enumerated()), id: \.element.id) { index, profile in
-                    if index > 0 { MRDivider().padding(.leading, 40) }
+                    if index > 0 { MRDivider(inset: 52) }
                     profileRow(profile)
                 }
             }
@@ -562,35 +592,90 @@ struct MacRemoteMenu: View {
 
     private var quickConnectSection: some View {
         let editing = clientUI.editingProfileID != nil
-        return MRGroup(highlight: clientUI.isDropTargeted ? MR.p500 : (editing ? MR.p400 : nil)) {
-            MRDisclosureRow(isExpanded: $clientUI.quickConnectExpanded) {
-                Image(systemName: editing ? "pencil" : "plus")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(MR.p900)
-                    .frame(width: 22, height: 22)
-                    .background(MR.p500, in: Circle())
-                    .accessibilityHidden(true)
-                Text(clientUI.editingProfile.map {
-                    L10n.tr("connect.editingComputer", default: "Editing %@", $0.displayTitle)
-                } ?? L10n.tr("connect.newConnection", default: "New connection"))
-                    .font(.system(size: 13, weight: .medium))
+        let sectionTitle = clientUI.editingProfile.map {
+            L10n.tr("connect.editingComputer", default: "Editing %@", $0.displayTitle)
+        } ?? L10n.tr("connect.newConnection", default: "New connection")
+
+        return MRSection(
+            title: sectionTitle,
+            highlight: clientUI.isDropTargeted ? MR.p500 : (editing ? MR.p400 : nil)
+        ) {
+            if editing {
+                MRStatusPill(text: L10n.tr("connect.unsavedEdit", default: "Unsaved edit"), tone: .accent)
+            }
+        } content: {
+            HStack(spacing: 8) {
+                MRTextField(placeholder: L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"),
+                            text: $clientUI.address, onSubmit: { clientUI.connectQuick() })
+                    .help(L10n.tr("connect.hostOrDropRDP", default: "Host or drop .rdp"))
+
+                if clientUI.editingProfileID == nil {
+                    Button {
+                        clientUI.pickRDPFile()
+                    } label: {
+                        Image(systemName: "doc.badge.plus")
+                    }
+                    .buttonStyle(MRIconButtonStyle(size: 28))
+                    .help(L10n.tr("connect.importRDPHelp", default: "Import host and username from a .rdp file"))
+                    .accessibilityLabel(L10n.tr("connect.importRDPHelp", default: "Import host and username from a .rdp file"))
+                }
+            }
+            .mrRow()
+
+            MRDivider()
+
+            MRSegmentedControl(
+                options: BandwidthMode.allCases,
+                selection: $clientUI.bandwidthMode,
+                title: \.shortLabel
+            )
+            .accessibilityLabel(L10n.tr("connect.clientBandwidthMode", default: "Client bandwidth mode"))
+            .help(clientUI.bandwidthMode.clientSummary)
+            .mrRow(vertical: 10)
+
+            MRDivider()
+
+            MRNavigationRow {
+                navigate(to: .credentials)
+            } label: {
+                Text(L10n.tr("connect.credentials", default: "Credentials"))
+                    .font(.system(size: 13))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
                 Spacer(minLength: 6)
-                if !clientUI.quickConnectExpanded {
-                    Text(editing
-                         ? L10n.tr("connect.unsavedEdit", default: "Unsaved edit")
-                         : L10n.tr("connect.hostOrDropRDP", default: "Host or drop .rdp"))
+                if let rdpPath = clientUI.rdpFilePath {
+                    MRStatusPill(text: URL(fileURLWithPath: rdpPath).lastPathComponent, tone: .accent)
+                } else if !clientUI.username.isEmpty {
+                    Text(clientUI.username)
                         .font(.system(size: 12))
-                        .foregroundStyle(editing ? AnyShapeStyle(MR.accentText) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
 
-            if clientUI.quickConnectExpanded {
-                MRDivider()
-                quickConnectForm
+            MRDivider()
+
+            HStack(spacing: 8) {
+                if clientUI.editingProfileID != nil {
+                    Button(L10n.tr("common.cancel", default: "Cancel")) {
+                        clientUI.cancelEditing()
+                    }
+                    .buttonStyle(MRSecondaryButtonStyle(compact: false))
+                }
+                Button {
+                    clientUI.connectQuick()
+                } label: {
+                    HStack(spacing: 6) {
+                        if clientUI.isLaunching { ProgressView().controlSize(.small) }
+                        Text(clientUI.editingProfileID == nil
+                             ? L10n.tr("connect.button", default: "Connect")
+                             : L10n.tr("connect.save", default: "Save"))
+                    }
+                }
+                .buttonStyle(MRPrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(clientUI.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || clientUI.isLaunching)
             }
+            .mrRow(vertical: 10)
         }
         .animation(.easeOut(duration: 0.15), value: clientUI.isDropTargeted)
         .onDrop(of: [UTType.fileURL], isTargeted: $clientUI.isDropTargeted) { providers in
@@ -598,100 +683,63 @@ struct MacRemoteMenu: View {
         }
     }
 
-    @ViewBuilder private var quickConnectForm: some View {
-        HStack(spacing: 8) {
-            MRTextField(placeholder: L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"),
-                        text: $clientUI.address, onSubmit: { clientUI.connectQuick() })
+    private var credentialsSubpage: some View {
+        let hintText = clientUI.editingProfileID == nil
+            ? clientUI.accountType.helperHint
+            : L10n.tr("connect.editPasswordHint", default: "Leave password empty to keep it for the same host and account. Changing either clears the saved password.")
 
-            if clientUI.editingProfileID == nil {
-                Button {
-                    clientUI.pickRDPFile()
-                } label: {
-                    Image(systemName: "doc.badge.plus")
-                }
-                .buttonStyle(MRIconButtonStyle(size: 28))
-                .help(L10n.tr("connect.importRDPHelp", default: "Import host and username from a .rdp file"))
-                .accessibilityLabel(L10n.tr("connect.importRDPHelp", default: "Import host and username from a .rdp file"))
+        return VStack(alignment: .leading, spacing: 14) {
+            MRSubpageHeader(
+                backTitle: PopoverTab.connect.title,
+                title: L10n.tr("connect.credentials", default: "Credentials")
+            ) {
+                navigate(to: .main)
             }
-        }
-        .mrRow()
 
-        MRDivider()
-
-        VStack(alignment: .leading, spacing: 6) {
-            Picker(L10n.tr("connect.clientBandwidthMode", default: "Client bandwidth mode"), selection: $clientUI.bandwidthMode) {
-                ForEach(BandwidthMode.allCases) { option in
-                    Text(option.shortLabel).tag(option)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityLabel(L10n.tr("connect.clientBandwidthMode", default: "Client bandwidth mode"))
-
-            Text(clientUI.bandwidthMode.clientSummary)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .mrRow(vertical: 10)
-
-        MRDivider()
-
-        MRDisclosureRow(isExpanded: $clientUI.credentialsExpanded) {
-            Text(L10n.tr("connect.credentials", default: "Credentials"))
-                .font(.system(size: 13))
-                .foregroundStyle(.primary)
-            Spacer(minLength: 6)
-            if let rdpPath = clientUI.rdpFilePath {
-                Text(URL(fileURLWithPath: rdpPath).lastPathComponent)
-                    .font(.system(size: 12))
-                    .foregroundStyle(MR.accentText)
-                    .lineLimit(1)
-            } else if !clientUI.username.isEmpty {
-                Text(clientUI.username)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-
-        if clientUI.credentialsExpanded {
-            VStack(alignment: .leading, spacing: 8) {
-                Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $clientUI.accountType) {
-                    ForEach(ClientAccountType.allCases) { type in
-                        Text(type.shortLabel).tag(type)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel(L10n.tr("connect.accountType", default: "Account type"))
-
-                if clientUI.accountType == .domain {
+            MRGroup {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
-                        MRTextField(placeholder: L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"), text: $clientUI.domain)
-                        MRTextField(placeholder: clientUI.accountType.usernamePlaceholder, text: $clientUI.username)
+                        MRSegmentedControl(
+                            options: ClientAccountType.allCases,
+                            selection: $clientUI.accountType,
+                            title: \.shortLabel
+                        )
+                        .accessibilityLabel(L10n.tr("connect.accountType", default: "Account type"))
+                        MRHelpTip(text: hintText)
                     }
-                } else {
-                    MRTextField(placeholder: clientUI.accountType.usernamePlaceholder, text: $clientUI.username)
-                        .onChange(of: clientUI.username) { _, value in
-                            if clientUI.accountType == .local && value.contains("@") {
-                                clientUI.accountType = .microsoft
-                            }
+
+                    if clientUI.accountType == .domain {
+                        HStack(spacing: 8) {
+                            MRTextField(placeholder: L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"),
+                                        text: $clientUI.domain)
+                            MRTextField(placeholder: clientUI.accountType.usernamePlaceholder,
+                                        text: $clientUI.username)
                         }
+                    } else {
+                        MRTextField(placeholder: clientUI.accountType.usernamePlaceholder,
+                                    text: $clientUI.username)
+                            .onChange(of: clientUI.username) { _, value in
+                                if clientUI.accountType == .local && value.contains("@") {
+                                    clientUI.accountType = .microsoft
+                                }
+                            }
+                    }
+
+                    MRTextField(placeholder: clientUI.accountType.passwordPlaceholder,
+                                text: $clientUI.password,
+                                secure: true,
+                                onSubmit: {
+                                    navigate(to: .main)
+                                    clientUI.connectQuick()
+                                })
                 }
+                .mrRow(vertical: 12)
 
-                MRTextField(placeholder: clientUI.accountType.passwordPlaceholder, text: $clientUI.password,
-                            secure: true, onSubmit: { clientUI.connectQuick() })
-
-                Text(clientUI.editingProfileID == nil
-                     ? clientUI.accountType.helperHint
-                     : L10n.tr("connect.editPasswordHint", default: "Leave password empty to keep it for the same host and account. Changing either clears the saved password."))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                MRDivider()
 
                 HStack(spacing: 10) {
-                    MRTextField(placeholder: L10n.tr("connect.nicknamePlaceholder", default: "Nickname (optional)"), text: $clientUI.profileName)
+                    MRTextField(placeholder: L10n.tr("connect.nicknamePlaceholder", default: "Nickname (optional)"),
+                                text: $clientUI.profileName)
                     if clientUI.editingProfileID == nil && clientUI.rdpFilePath == nil {
                         Toggle(L10n.tr("connect.save", default: "Save"), isOn: $clientUI.saveProfile)
                             .toggleStyle(.checkbox)
@@ -699,35 +747,25 @@ struct MacRemoteMenu: View {
                             .tint(MR.p500)
                     }
                 }
+                .mrRow(vertical: 10)
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-        }
 
-        MRDivider()
-
-        HStack(spacing: 8) {
-            if clientUI.editingProfileID != nil {
-                Button(L10n.tr("common.cancel", default: "Cancel")) {
-                    clientUI.cancelEditing()
+            if !clientUI.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button {
+                    navigate(to: .main)
+                    clientUI.connectQuick()
+                } label: {
+                    HStack(spacing: 6) {
+                        if clientUI.isLaunching { ProgressView().controlSize(.small) }
+                        Text(clientUI.editingProfileID == nil
+                             ? L10n.tr("connect.button", default: "Connect")
+                             : L10n.tr("connect.save", default: "Save"))
+                    }
                 }
-                .buttonStyle(MRSecondaryButtonStyle(compact: false))
+                .buttonStyle(MRPrimaryButtonStyle())
+                .disabled(clientUI.isLaunching)
             }
-            Button {
-                clientUI.connectQuick()
-            } label: {
-                HStack(spacing: 6) {
-                    if clientUI.isLaunching { ProgressView().controlSize(.small) }
-                    Text(clientUI.editingProfileID == nil
-                         ? L10n.tr("connect.button", default: "Connect")
-                         : L10n.tr("connect.save", default: "Save"))
-                }
-            }
-            .buttonStyle(MRPrimaryButtonStyle())
-            .keyboardShortcut(.defaultAction)
-            .disabled(clientUI.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || clientUI.isLaunching)
         }
-        .mrRow(vertical: 10)
     }
 
     private var webHandlerSection: some View {
@@ -813,43 +851,65 @@ struct MacRemoteMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(spacing: 12) {
-                headerBar
-                tabPicker
-            }
-
-            if clientUI.selectedTab == .connect {
-                savedDevicesSections
-                quickConnectSection
-                webHandlerSection
-                if let error = clientUI.errorText {
-                    MRBanner(text: error, tone: .error)
-                }
+            if clientUI.route == .serverSettings {
+                serverSettingsSubpage
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .trailing).combined(with: .opacity),
+                        removal: .move(edge: .trailing).combined(with: .opacity)
+                    ))
+            } else if clientUI.route == .credentials {
+                credentialsSubpage
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .trailing).combined(with: .opacity),
+                        removal: .move(edge: .trailing).combined(with: .opacity)
+                    ))
             } else {
-                permissionBanner
-                sessionSection
-                displaySection
-                serverSection
+                VStack(spacing: 12) {
+                    headerBar
+                    tabPicker
+                }
 
-                if let error = remote.errorText {
-                    MRBanner(text: error, tone: .error)
+                if clientUI.selectedTab == .connect {
+                    savedDevicesSections
+                    quickConnectSection
+                    webHandlerSection
+                    if let error = clientUI.errorText {
+                        MRBanner(text: error, tone: .error)
+                    }
+                } else {
+                    permissionBanner
+                    sessionSection
+                    displaySection
+                    if let hint = displayHint {
+                        MRBanner(text: hint.text, tone: hint.accent ? .accent : .info)
+                    }
+                    serverSection
+
+                    if let error = remote.errorText {
+                        MRBanner(text: error, tone: .error)
+                    }
+                    if let detail = display.message {
+                        MRBanner(text: detail, tone: .info)
+                    }
+                    if let error = controller.errorText {
+                        MRBanner(text: error, tone: .error)
+                            .textSelection(.enabled)
+                    }
                 }
-                if let detail = display.message {
-                    MRBanner(text: detail, tone: .info)
-                }
-                if let error = controller.errorText {
-                    MRBanner(text: error, tone: .error)
-                        .textSelection(.enabled)
-                }
+
+                Rectangle().fill(MR.hairline).frame(height: 0.5)
+                footer
             }
-
-            footer
         }
         .frame(width: 328)
         .padding(16)
         .onAppear {
+            clientUI.route = .main
             display.reloadSelection()
             clientUI.reloadProfiles()
+        }
+        .onChange(of: clientUI.selectedTab) { _, _ in
+            if clientUI.route != .main { navigate(to: .main) }
         }
         .onChange(of: display.draftWidthText) { _, _ in display.message = nil }
         .onChange(of: display.draftHeightText) { _, _ in display.message = nil }
@@ -872,6 +932,7 @@ final class ClientConnectViewModel: ObservableObject {
     static let shared = ClientConnectViewModel()
 
     @Published var selectedTab: PopoverTab = .share
+    @Published var route: PopoverRoute = .main
     @Published var address = ""
     @Published var accountType: ClientAccountType = .microsoft
     @Published var domain = ""

@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// MacRemote design tokens and shared controls. Inset-grouped, iOS-style surfaces
-/// on top of the native popover material; Primary 500 is the single brand accent.
+/// MacRemote design tokens and shared controls. Inset-grouped, macOS Control Center
+/// style surfaces on top of native popover material; Primary 500 is the single brand accent.
 enum MR {
     static let p50 = Color(hex: 0xFFF4EA)
     static let p100 = Color(hex: 0xFEE7D1)
@@ -17,15 +17,23 @@ enum MR {
 
     /// Accent used for text and small glyphs (meets contrast on both appearances).
     static let accentText = dynamic(light: 0xB96D28, dark: 0xF2A661)
-    static let groupFill = dynamic(light: 0x000000, lightAlpha: 0.045, dark: 0xFFFFFF, darkAlpha: 0.07)
-    static let fieldFill = dynamic(light: 0xFFFFFF, lightAlpha: 0.9, dark: 0xFFFFFF, darkAlpha: 0.08)
-    static let hairline = dynamic(light: 0x000000, lightAlpha: 0.09, dark: 0xFFFFFF, darkAlpha: 0.1)
+    static let groupFill = dynamic(light: 0x000000, lightAlpha: 0.04, dark: 0xFFFFFF, darkAlpha: 0.065)
+    static let cardBorder = dynamic(light: 0x000000, lightAlpha: 0.065, dark: 0xFFFFFF, darkAlpha: 0.085)
+    static let rowHover = dynamic(light: 0x000000, lightAlpha: 0.035, dark: 0xFFFFFF, darkAlpha: 0.05)
+    static let fieldFill = dynamic(light: 0xFFFFFF, lightAlpha: 0.92, dark: 0xFFFFFF, darkAlpha: 0.075)
+    static let hairline = dynamic(light: 0x000000, lightAlpha: 0.08, dark: 0xFFFFFF, darkAlpha: 0.095)
+    static let segmentTrack = dynamic(light: 0x000000, lightAlpha: 0.055, dark: 0xFFFFFF, darkAlpha: 0.075)
+    static let segmentThumb = dynamic(light: 0xFFFFFF, lightAlpha: 0.98, dark: 0xFFFFFF, darkAlpha: 0.16)
+    static let segmentThumbBorder = dynamic(light: 0x000000, lightAlpha: 0.055, dark: 0xFFFFFF, darkAlpha: 0.11)
+    static let chipFill = dynamic(light: 0x000000, lightAlpha: 0.045, dark: 0xFFFFFF, darkAlpha: 0.075)
     static let tileFill = dynamic(light: 0xFFF4EA, dark: 0xEF9849, darkAlpha: 0.16)
     static let tileGlyph = dynamic(light: 0xD98535, dark: 0xF2A661)
     static let tagFill = dynamic(light: 0xFEE7D1, dark: 0xEF9849, darkAlpha: 0.18)
     static let tagText = dynamic(light: 0x8E541F, dark: 0xF7BC86)
     static let bannerFill = dynamic(light: 0xFFF4EA, dark: 0xEF9849, darkAlpha: 0.14)
     static let bannerText = dynamic(light: 0x8E541F, dark: 0xF7BC86)
+    static let successFill = dynamic(light: 0x22C55E, lightAlpha: 0.13, dark: 0x4ADE80, darkAlpha: 0.16)
+    static let successText = dynamic(light: 0x15803D, dark: 0x4ADE80)
 
     static func dynamic(light: UInt32, lightAlpha: Double = 1, dark: UInt32, darkAlpha: Double = 1) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -50,7 +58,7 @@ extension Color {
 
 // MARK: - Surfaces
 
-/// Inset-grouped container. Rows are separated with `MRDivider()`.
+/// Inset-grouped container with crisp edge definition. Rows are separated with `MRDivider()`.
 struct MRGroup<Content: View>: View {
     var highlight: Color? = nil
     @ViewBuilder var content: Content
@@ -59,13 +67,18 @@ struct MRGroup<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         VStack(alignment: .leading, spacing: 0) { content }
             .background(MR.groupFill, in: shape)
+            .clipShape(shape)
             .overlay {
-                if let highlight { shape.strokeBorder(highlight, lineWidth: 1.5) }
+                if let highlight {
+                    shape.strokeBorder(highlight, lineWidth: 1.5)
+                } else {
+                    shape.strokeBorder(MR.cardBorder, lineWidth: 0.5)
+                }
             }
     }
 }
 
-/// Section with an outside title (and optional trailing detail) above an `MRGroup`.
+/// Section with a clean outside title (and optional trailing metadata) above an `MRGroup`.
 struct MRSection<Content: View, Trailing: View>: View {
     let title: String
     var highlight: Color? = nil
@@ -74,9 +87,9 @@ struct MRSection<Content: View, Trailing: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: 6) {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
@@ -98,41 +111,240 @@ extension MRSection where Trailing == EmptyView {
 }
 
 struct MRDivider: View {
+    var inset: CGFloat = 12
     var body: some View {
-        Rectangle().fill(MR.hairline).frame(height: 1).padding(.leading, 12)
+        Rectangle().fill(MR.hairline).frame(height: 0.5).padding(.leading, inset)
     }
 }
 
 extension View {
     /// Standard group row metrics.
     func mrRow(vertical: CGFloat = 8) -> some View {
-        frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, vertical)
     }
 }
 
-/// Tappable row that expands inline content, iOS-style chevron.
-struct MRDisclosureRow<Label: View>: View {
-    @Binding var isExpanded: Bool
+private struct MRRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? MR.rowHover : Color.clear)
+            .contentShape(Rectangle())
+    }
+}
+
+/// Tactile navigation row that pushes into a dedicated sub-page (Control Center style).
+struct MRNavigationRow<Label: View>: View {
+    let action: () -> Void
     @ViewBuilder var label: Label
 
     var body: some View {
-        Button {
-            withAnimation(.snappy(duration: 0.22)) { isExpanded.toggle() }
-        } label: {
+        Button(action: action) {
             HStack(spacing: 8) {
                 label
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
             }
-            .contentShape(Rectangle())
             .mrRow()
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isExpanded ? .isSelected : [])
+        .buttonStyle(MRRowButtonStyle())
+    }
+}
+
+/// Top navigation bar for pushed sub-pages inside the popover.
+struct MRSubpageHeader: View {
+    let backTitle: String
+    let title: String
+    let onBack: () -> Void
+
+    var body: some View {
+        ZStack {
+            HStack {
+                Button(action: onBack) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(backTitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(MR.accentText)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                Spacer()
+            }
+
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .allowsHitTesting(false)
+        }
+        .frame(height: 26)
+    }
+}
+
+/// Bespoke pill-track segmented control with smooth sliding thumb.
+struct MRSegmentedControl<Option: Identifiable & Hashable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: (Option) -> String
+    var height: CGFloat = 28
+    @Namespace private var thumbNamespace
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let trackShape = RoundedRectangle(cornerRadius: height * 0.3, style: .continuous)
+        let thumbShape = RoundedRectangle(cornerRadius: max(6, height * 0.3 - 2), style: .continuous)
+
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let isSelected = (selection == option)
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        selection = option
+                    }
+                } label: {
+                    Text(title(option))
+                        .font(.system(size: height >= 30 ? 12.5 : 12,
+                                      weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            if isSelected {
+                                thumbShape
+                                    .fill(MR.segmentThumb)
+                                    .overlay(thumbShape.strokeBorder(MR.segmentThumbBorder, lineWidth: 0.5))
+                                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.08),
+                                            radius: 2, y: 1)
+                                    .matchedGeometryEffect(id: "mr-segment-thumb", in: thumbNamespace)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .frame(height: height)
+        .background(MR.segmentTrack, in: trackShape)
+    }
+}
+
+/// Compact wrapping pill badges for technical specs (replaces plain small-text descriptions).
+struct MRSpecChipRow: View {
+    let items: [String]
+
+    var body: some View {
+        MRFlowLayout(horizontalSpacing: 5, verticalSpacing: 5) {
+            ForEach(items, id: \.self) { item in
+                Text(item)
+                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(MR.chipFill, in: Capsule())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct MRFlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 5
+    var verticalSpacing: CGFloat = 5
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        var totalWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += lineHeight + verticalSpacing
+                lineHeight = 0
+            }
+            lineHeight = max(lineHeight, size.height)
+            x += size.width + horizontalSpacing
+            totalWidth = max(totalWidth, min(x - horizontalSpacing, maxWidth))
+        }
+        return CGSize(width: proposal.width ?? totalWidth, height: y + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var lineHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += lineHeight + verticalSpacing
+                lineHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            lineHeight = max(lineHeight, size.height)
+            x += size.width + horizontalSpacing
+        }
+    }
+}
+
+/// Compact status pill badge.
+struct MRStatusPill: View {
+    enum Tone { case neutral, accent, success }
+    let text: String
+    var tone: Tone = .neutral
+
+    private var foreground: Color {
+        switch tone {
+        case .neutral: .secondary
+        case .accent: MR.tagText
+        case .success: MR.successText
+        }
+    }
+
+    private var fill: Color {
+        switch tone {
+        case .neutral: MR.chipFill
+        case .accent: MR.tagFill
+        case .success: MR.successFill
+        }
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(foreground)
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(fill, in: Capsule())
+    }
+}
+
+/// Subtle hover tooltip trigger for secondary technical explanations.
+struct MRHelpTip: View {
+    let text: String
+    var body: some View {
+        Image(systemName: "info.circle")
+            .font(.system(size: 11.5))
+            .foregroundStyle(.tertiary)
+            .help(text)
+            .accessibilityLabel(text)
     }
 }
 
