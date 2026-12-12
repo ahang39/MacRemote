@@ -71,7 +71,7 @@ def main() -> None:
         executables.append(binary)
     run("codesign", "--verify", "--deep", "--strict", str(libroot / "Sparkle.framework"))
     expected_feed = f"https://github.com/ahang39/MacRemote/releases/latest/download/appcast-{args.arch}.xml"
-    if info.get("SUFeedURL") != expected_feed or not info.get("SUPublicEDKey") or not info.get("SURequireSignedFeed"):
+    if info.get("SUFeedURL") != expected_feed or not info.get("SUPublicEDKey") or not info.get("SURequireSignedFeed") or not info.get("SUVerifyUpdateBeforeExtraction"):
         raise SystemExit("Invalid Sparkle update configuration")
     for executable in [*executables, *libs]:
         arches = run("lipo", "-archs", str(executable)).split()

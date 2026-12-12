@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.0-D48752" alt="v0.9.0"></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.1-D48752" alt="v0.9.1"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-444444?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-%26%20Intel-444444" alt="Apple Silicon and Intel">
   <a href="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml"><img src="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml/badge.svg" alt="源码检查"></a>
@@ -42,12 +42,12 @@
 
 ## 下载安装
 
-**最新版本：[v0.9.0](https://github.com/ahang39/MacRemote/releases/tag/v0.9.0)** · 要求 macOS 14 或更新版本。
+**最新版本：[v0.9.1](https://github.com/ahang39/MacRemote/releases/tag/v0.9.1)** · 要求 macOS 14 或更新版本。
 
 | Mac 机型 | 下载 |
 | --- | --- |
-| Apple Silicon（M1/M2/M3/M4 等） | **[Apple Silicon 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.0/MacRemote-v0.9.0-macos-arm64.dmg)** |
-| Intel（x86_64） | **[Intel 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.0/MacRemote-v0.9.0-macos-x86_64.dmg)** |
+| Apple Silicon（M1/M2/M3/M4 等） | **[Apple Silicon 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.1/MacRemote-v0.9.1-macos-arm64.dmg)** |
+| Intel（x86_64） | **[Intel 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.1/MacRemote-v0.9.1-macos-x86_64.dmg)** |
 
 1. 打开 DMG，将 **MacRemote.app** 拖进「应用程序」。
 2. **被控（共享此 Mac）：** 按提示授予「屏幕与系统音频录制」权限，开启顶部开关（默认监听 **TCP 3389**）；在 Windows 使用 `mstsc /prompt /v:Mac的IP:3389` 并输入 Mac 账号密码连接。
@@ -58,9 +58,9 @@
 当前 DMG 使用**固定自签名发布证书（`Ahang Open Source Release Signing`），尚未经过 Apple 公证**。首次启动被阻止时，在「系统设置 → 隐私与安全性 → 仍要打开」中允许。从旧版 `v0.2.x`（Ad-hoc 签名）升级时，由于代码签名身份变化，macOS 可能需要你在隐私设置中先移除再重新勾选一次「屏幕与系统音频录制」（以及「辅助功能」）；后续同证书更新可保持身份稳定。建议在可信局域网或 VPN 中使用，不要把 TCP 3389 直接暴露到公网。
 
 > [!NOTE]
-> [v0.9.0 Release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.0) 的源码压缩包与安装包对应同一源码版本。旧 v0.2.0 标签保留历史状态，不再修改。
+> [v0.9.1 Release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.1) 的源码压缩包与安装包对应同一源码版本。旧 v0.2.0 标签保留历史状态，不再修改。
 
-**v0.9.0：** 支持标准 RD Gateway/PAA 企业门户认证、独立门户凭据和 Sparkle 应用内更新。从旧版本首次升级须手动安装此 DMG，以后可在菜单栏选择「检查更新」。安装更新前请关闭远程会话。
+**v0.9.1：** 支持标准 RD Gateway/PAA 企业门户认证、独立门户凭据和 Sparkle 应用内更新。v0.9.0 更新器初始化存在配置缺陷，请手动安装本版 DMG，以后可在菜单栏选择「检查更新」。安装更新前请关闭远程会话。
 
 ## 原生 RDP 客户端（`Connect`）
 

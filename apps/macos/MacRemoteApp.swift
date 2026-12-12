@@ -5,13 +5,19 @@ import Sparkle
 struct MacRemoteApp {
     @MainActor static func main() {
         if CommandLine.arguments.contains("--update-self-test") {
-            let framework = Bundle(for: SPUUpdater.self)
-            guard let version = framework.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                  Bundle.main.object(forInfoDictionaryKey: "SURequireSignedFeed") as? Bool == true else {
-                fputs("Sparkle runtime configuration invalid\n", stderr)
+            // Exercise the actual updater startup, not just framework loading.
+            // Sparkle schedules its first check on the next main runloop turn;
+            // this synchronous self-test exits before any network/UI activity.
+            let driver = SPUStandardUpdaterController(
+                startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil
+            )
+            do {
+                try driver.updater.start()
+                print("Sparkle updater initialization: PASS")
+            } catch {
+                fputs("Sparkle updater initialization failed: \(error.localizedDescription)\n", stderr)
                 exit(1)
             }
-            print("Sparkle runtime: \(version)")
             return
         }
         let app = NSApplication.shared

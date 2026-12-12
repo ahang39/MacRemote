@@ -207,7 +207,9 @@ end-to-end gateway compatibility result.
 ## Application update acceptance
 
 - Both signed release DMGs contain the pinned Sparkle framework, its helpers,
-  the matching architecture feed URL, public EdDSA key and required signed-feed policy.
+  the matching architecture feed URL, public EdDSA key, required signed-feed
+  policy and verification before extraction. The bundled --update-self-test
+  must start the actual Sparkle updater successfully (not merely load its framework).
 - Stable publication requires both signed feeds; manual builds and previews
   never publish appcasts. Validate feed version, download URL, length and EdDSA signature.
 - On an installed build, Check for Updates opens Sparkle's native UI. A valid

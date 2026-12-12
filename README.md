@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.0-D48752" alt="v0.9.0"></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.1-D48752" alt="v0.9.1"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-444444?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-%26%20Intel-444444" alt="Apple Silicon and Intel">
   <a href="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml"><img src="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml/badge.svg" alt="Source checks"></a>
@@ -39,17 +39,17 @@ MacRemote brings full **two-way standard RDP** to macOS in a single self-contain
 - **Unified High / Low Bandwidth modes.** Switch live on both host and client between **High Bandwidth** (best quality & smoothness) and **Low Bandwidth** (data-saving smooth mode) without leaving your workflow.
 - **Opt-in `.rdp` & `rdp://` handler.** Toggle MacRemote as your default handler for `.rdp` files and `rdp://` links (or restore Windows App in one click), with confirmation prompts for untrusted hosts and no silent local drive redirection.
 - **Enterprise RD Gateway and PAA.** Connect through compatible gateways using fresh portal authorization and independently remembered Keychain credentials.
-- **In-app updates.** Sparkle checks signed GitHub Releases; choose Check for Updates in the menu bar. Install this DMG once to enable future in-app updates.
+- **In-app updates.** Sparkle checks signed GitHub Releases; choose Check for Updates in the menu bar. Install this DMG once to enable future in-app updates, including when upgrading from v0.9.0.
 - **Zero Homebrew required.** Self-contained arm64 & x86_64 macOS app bundles with isolated server and client FreeRDP 3.33.1 runtime trees.
 
 ## Get started
 
-**Latest release: [v0.9.0](https://github.com/ahang39/MacRemote/releases/tag/v0.9.0)** · macOS 14 or newer.
+**Latest release: [v0.9.1](https://github.com/ahang39/MacRemote/releases/tag/v0.9.1)** · macOS 14 or newer.
 
 | Your Mac | Download |
 | --- | --- |
-| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.9.0/MacRemote-v0.9.0-macos-arm64.dmg)** |
-| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.9.0/MacRemote-v0.9.0-macos-x86_64.dmg)** |
+| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.9.1/MacRemote-v0.9.1-macos-arm64.dmg)** |
+| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.9.1/MacRemote-v0.9.1-macos-x86_64.dmg)** |
 
 1. Open the DMG and drag **MacRemote.app** into **Applications**.
 2. **To share this Mac:** grant **Screen & System Audio Recording** when prompted, turn on the server toggle (default **TCP 3389**), and connect from Windows via `mstsc /prompt /v:MAC_IP:3389` using your Mac account credentials.
@@ -60,7 +60,7 @@ For diagnostics when Windows `mstsc` does not prompt, use `python3 tools/make-ms
 These packages use a **fixed self-signed release certificate (`Ahang Open Source Release Signing`)** and are **not notarized**. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway**. When upgrading from earlier `v0.2.x` ad-hoc builds, macOS may ask you to remove and re-grant **Screen & System Audio Recording** (and **Accessibility**) once because the signing identity changed; updates signed with the same release certificate keep a consistent identity. Connect over a trusted private network or VPN; do not expose TCP 3389 directly to the Internet.
 
 > [!NOTE]
-> The [v0.9.0 release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.0) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
+> The [v0.9.1 release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.1) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
 
 ## Native RDP Client (`Connect`)
 

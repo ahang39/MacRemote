@@ -75,8 +75,10 @@ checking enabled but installation user-approved to avoid silent session
 interruption. An update replaces the entire outer app and its embedded
 client. A previously running server is restored on the new build's relaunch.
 
-Users upgrading from versions before 0.9.0 must install the DMG once to
-bootstrap Sparkle. The self-signed build remains non-notarized; real
+Users upgrading from versions through 0.9.0 must install the DMG once to
+bootstrap or repair Sparkle. The updater requires both SURequireSignedFeed
+and SUVerifyUpdateBeforeExtraction; the bundled startup self-test validates
+this configuration before publication. The self-signed build remains non-notarized; real
 in-place update installation and permission continuity must be verified on
 a Mac before claiming end-to-end compatibility.
 

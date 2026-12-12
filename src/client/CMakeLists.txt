@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Minimum macOS")
-project(MacRemoteClientCore VERSION 0.9.0 LANGUAGES C OBJC)
+project(MacRemoteClientCore VERSION 0.9.1 LANGUAGES C OBJC)
 
 if(NOT APPLE)
   message(FATAL_ERROR "MacRemoteClientCore requires macOS")
