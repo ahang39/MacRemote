@@ -83,24 +83,33 @@ struct MacRemoteMenu: View {
     }
 
     private var headerBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 11) {
             ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(accent.opacity(0.16))
-                    .frame(width: 32, height: 32)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(LinearGradient(colors: [accent.opacity(0.95), accent.opacity(0.7)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 36, height: 36)
+                    .shadow(color: accent.opacity(0.35), radius: 6, y: 2)
                 Image(systemName: "desktopcomputer")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(accent)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
             }
             .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("MacRemote")
-                    .font(.system(.headline, design: .rounded))
-                Text("\(controller.statusText) · \(controller.account)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(controller.isRunning ? Color.green : Color.secondary.opacity(0.5))
+                        .frame(width: 6, height: 6)
+                        .shadow(color: controller.isRunning ? .green.opacity(0.6) : .clear, radius: 3)
+                        .accessibilityHidden(true)
+                    Text("\(controller.statusText) · \(controller.account)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
 
             Spacer(minLength: 8)
@@ -136,9 +145,10 @@ struct MacRemoteMenu: View {
                     .tint(accent)
                     .controlSize(.small)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(accent.opacity(0.3), lineWidth: 0.5))
         }
     }
 
@@ -172,6 +182,7 @@ struct MacRemoteMenu: View {
                     .fill(connected ? Color.green :
                           (controller.isRunning ? accent.opacity(0.7) : Color.secondary.opacity(0.4)))
                     .frame(width: 7, height: 7)
+                    .shadow(color: connected ? .green.opacity(0.6) : .clear, radius: 3)
                     .accessibilityHidden(true)
                 Text(connected
                      ? L10n.tr("session.connected", default: "Connected")
@@ -272,20 +283,13 @@ struct MacRemoteMenu: View {
             .opacity(connected ? 1 : 0.55)
             .id(selection?.key)
         }
-        .padding(11)
-        .background(.quaternary.opacity(0.42), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(.primary.opacity(0.06), lineWidth: 0.5)
-        )
+        .modernCard()
     }
 
     private var displayCard: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(L10n.tr("display.sectionTitle", default: "Display"))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                SectionTitle(L10n.tr("display.sectionTitle", default: "Display"), systemImage: "display.2")
                 Spacer()
                 if let actual = display.actualMode {
                     Text(L10n.tr("display.macCurrent", default: "Mac %@", actual.label))
@@ -336,12 +340,7 @@ struct MacRemoteMenu: View {
 
             displayActionView
         }
-        .padding(11)
-        .background(.quaternary.opacity(0.42), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(.primary.opacity(0.06), lineWidth: 0.5)
-        )
+        .modernCard()
     }
 
     private var displayActionIcon: String {
@@ -590,16 +589,10 @@ struct MacRemoteMenu: View {
                 }
             }
         }
-        .padding(11)
-        .background(.quaternary.opacity(0.42), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(
-                    clientUI.isDropTargeted ? accent
-                        : (clientUI.editingProfileID != nil ? accent.opacity(0.6) : .primary.opacity(0.06)),
-                    lineWidth: clientUI.isDropTargeted ? 1.5 : (clientUI.editingProfileID != nil ? 1.2 : 0.5)
-                )
-        )
+        .modernCard(highlight: clientUI.isDropTargeted ? accent
+                        : (clientUI.editingProfileID != nil ? accent.opacity(0.6) : nil),
+                    highlightWidth: clientUI.isDropTargeted ? 1.5 : 1.2)
+        .animation(.easeOut(duration: 0.15), value: clientUI.isDropTargeted)
         .onDrop(of: [UTType.fileURL], isTargeted: $clientUI.isDropTargeted) { providers in
             clientUI.handleDrop(providers: providers)
         }
@@ -613,16 +606,23 @@ struct MacRemoteMenu: View {
     @ViewBuilder private func savedProfilesCard(title: String, profiles: [ClientConnectionProfile]) -> some View {
         if !profiles.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
-                Text(title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                SectionTitle(title, systemImage: "rectangle.stack.person.crop")
 
                 ForEach(profiles) { profile in
                     let account = profile.requiresPortal && !profile.domain.isEmpty
                         ? "\(profile.domain)\\\(profile.username)" : profile.username
                     let isEditingThis = clientUI.editingProfileID == profile.id
                     let isPendingDelete = clientUI.pendingDeleteProfileID == profile.id
-                    HStack(spacing: 8) {
+                    HStack(spacing: 9) {
+                        ZStack {
+                            Circle()
+                                .fill(accent.opacity(isEditingThis ? 0.28 : 0.14))
+                                .frame(width: 28, height: 28)
+                            Image(systemName: profile.requiresPortal ? "key.fill" : "display")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(accent)
+                        }
+                        .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 4) {
                                 if isEditingThis {
@@ -730,12 +730,7 @@ struct MacRemoteMenu: View {
                     }
                 }
             }
-            .padding(11)
-            .background(.quaternary.opacity(0.42), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(.primary.opacity(0.06), lineWidth: 0.5)
-            )
+            .modernCard()
         }
     }
 
@@ -781,13 +776,7 @@ struct MacRemoteMenu: View {
                      : L10n.tr("handler.help.isDefault", default: "MacRemote is the default app for .rdp files and rdp:// links."))
                   : L10n.tr("handler.help.takeOver", default: "Turn on to open .rdp files and rdp:// links with MacRemote."))
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
-        .background(.quaternary.opacity(0.42), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(.primary.opacity(0.06), lineWidth: 0.5)
-        )
+        .modernCard(vertical: 9)
     }
 
     var body: some View {
@@ -800,10 +789,7 @@ struct MacRemoteMenu: View {
                 quickConnectCard
                 webHandlerRow
                 if let error = clientUI.errorText {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
+                    StatusBanner(text: error, isError: true)
                 }
             } else {
                 permissionBanner
@@ -812,44 +798,42 @@ struct MacRemoteMenu: View {
                 serverDisclosure
 
                 if let error = remote.errorText {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                    StatusBanner(text: error, isError: true)
                 }
                 if let detail = display.message {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    StatusBanner(text: detail, isError: false)
                 }
                 if let error = controller.errorText {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                    StatusBanner(text: error, isError: true)
                         .textSelection(.enabled)
                 }
             }
 
-            Divider()
+            Divider().opacity(0.6)
 
             HStack {
-                Button(L10n.tr("common.refresh", default: "Refresh")) {
+                Button {
                     controller.refresh()
                     display.refreshDisplayState()
                     clientUI.reloadProfiles()
+                } label: {
+                    Label(L10n.tr("common.refresh", default: "Refresh"), systemImage: "arrow.clockwise")
                 }
                 Spacer()
-                Button(L10n.tr("common.quit", default: "Quit")) {
+                Button {
                     controller.stop()
                     NSApplication.shared.terminate(nil)
+                } label: {
+                    Label(L10n.tr("common.quit", default: "Quit"), systemImage: "power")
                 }
             }
-            .font(.caption)
+            .font(.caption.weight(.medium))
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
         }
-        .frame(width: 332)
-        .padding(14)
+        .frame(width: 340)
+        .padding(16)
+        .animation(.snappy(duration: 0.22), value: clientUI.selectedTab)
         .onAppear {
             display.reloadSelection()
             clientUI.reloadProfiles()
@@ -867,6 +851,70 @@ struct MacRemoteMenu: View {
         .onChange(of: controller.servingProcessID) { _, pid in
             remote.refresh(serverPID: pid, defaultMode: controller.defaultBandwidthMode)
         }
+    }
+}
+
+private struct ModernCard: ViewModifier {
+    var vertical: CGFloat
+    var highlight: Color?
+    var highlightWidth: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, vertical)
+            .background(shape.fill(Color.primary.opacity(0.045)))
+            .background(shape.fill(.background.opacity(0.35)).shadow(color: .black.opacity(0.08), radius: 4, y: 1))
+            .overlay(
+                shape.strokeBorder(
+                    highlight.map { AnyShapeStyle($0) }
+                        ?? AnyShapeStyle(LinearGradient(colors: [.primary.opacity(0.12), .primary.opacity(0.04)],
+                                                        startPoint: .top, endPoint: .bottom)),
+                    lineWidth: highlight == nil ? 0.5 : highlightWidth)
+            )
+    }
+}
+
+extension View {
+    func modernCard(vertical: CGFloat = 12, highlight: Color? = nil, highlightWidth: CGFloat = 1.2) -> some View {
+        modifier(ModernCard(vertical: vertical, highlight: highlight, highlightWidth: highlightWidth))
+    }
+}
+
+private struct SectionTitle: View {
+    let title: String
+    let systemImage: String
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+    var body: some View {
+        Label(title, systemImage: systemImage)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .labelStyle(.titleAndIcon)
+    }
+}
+
+private struct StatusBanner: View {
+    let text: String
+    let isError: Bool
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                .foregroundStyle(isError ? Color.red : Color.secondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(isError ? Color.red : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background((isError ? Color.red : Color.secondary).opacity(0.1),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 

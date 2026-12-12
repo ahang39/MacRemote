@@ -347,8 +347,20 @@ private struct StandaloneQuickConnectView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.tr("client.quickConnect.title", default: "Connect to Remote Computer"))
-                .font(.headline)
+            HStack(spacing: 11) {
+                Image(systemName: "desktopcomputer")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(LinearGradient(colors: [accent.opacity(0.95), accent.opacity(0.7)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .shadow(color: accent.opacity(0.35), radius: 6, y: 2)
+                    .accessibilityHidden(true)
+                Text(L10n.tr("client.quickConnect.title", default: "Connect to Remote Computer"))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+            }
+            .padding(.bottom, 4)
 
             TextField(L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"), text: $model.address)
                 .textFieldStyle(.roundedBorder)
@@ -412,8 +424,9 @@ private struct StandaloneQuickConnectView: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(18)
-        .frame(width: 360)
+        .controlSize(.large)
+        .padding(22)
+        .frame(width: 380)
     }
 
     private func connect() {

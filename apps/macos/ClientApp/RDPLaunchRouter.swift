@@ -317,8 +317,9 @@ struct ExternalLaunchConfirmationView: View {
                     row(L10n.tr("external.row.remoteApp", default: "RemoteApp"), L10n.tr("external.row.remoteAppFullDesktop", default: "Requested · Opening full desktop"))
                 }
             }
-            .padding(10)
-            .background(.quaternary.opacity(0.42), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(12)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
 
             Picker(L10n.tr("connect.accountType", default: "Account type"), selection: $model.accountType) {
                 ForEach(ClientAccountType.allCases) { type in
@@ -388,8 +389,9 @@ struct ExternalLaunchConfirmationView: View {
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(18)
-        .frame(width: 400)
+        .controlSize(.large)
+        .padding(22)
+        .frame(width: 420)
     }
 
     private func row(_ label: String, _ value: String) -> some View {
