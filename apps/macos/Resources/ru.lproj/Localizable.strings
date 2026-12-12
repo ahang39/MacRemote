@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "Использовать одни учётные данные для шлюза и удалённого узла";
 "external.gateway.unsupported" = "Неподдерживаемая конфигурация шлюза или отсутствует авторизация портала.";
 "session.error.portalConnectionFailed" = "Не удалось подключиться через портал. Повторите подключение из портала.";
+"external.rememberCredentials" = "Запомнить учётные данные";
+"connect.portalCredentials" = "Учётные данные портала";
+"connect.forgetCredentials" = "Забыть учётные данные";

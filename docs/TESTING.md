@@ -177,8 +177,14 @@ mapping and the separation of runtime credentials from Codable launch data.
 The client parses external files before confirmation; it does not pass the
 original file to FreeRDP after authorization. Unsupported external file
 settings are not applied, including device redirection and RemoteApp.
-Previously saved portal routes require a fresh portal launch after the session
-ends; the one-shot host-password handoff is unchanged.
+Portal credentials are grouped separately from saved computers. They retain
+the existing profile UUID and Keychain password, and match by target, gateway
+configuration and account, not by portal URL, file path or session token.
+The next portal launch uses its own authorization. Ambiguous accounts require
+confirmation, changing the account clears the prefilled password, and forgetting
+a credential removes only that record and its Keychain password. A saved portal
+credential cannot launch a session directly. The one-shot host-password handoff
+is unchanged.
 
 Before release, validate with an authorized RD Gateway and test host:
 
@@ -187,7 +193,9 @@ Before release, validate with an authorized RD Gateway and test host:
 | Portal launch | User-approved route, normal gateway TLS, target authentication, desktop frame |
 | Gateway certificate rejection | No target trust or direct-connection fallback |
 | Changed gateway route | Fresh confirmation, no implicit reuse of saved credentials |
-| Credential lifetime | No portal credential in MacRemote-managed JSON, Keychain or logs |
+| Credential lifetime | No portal token in MacRemote-managed JSON, Keychain or logs |
+| Remembered portal login | A fresh authorized launch reuses the matching Keychain password; no direct launch button |
+| Forget or change account | Next portal launch prompts for credentials; ordinary favorites and other accounts are unchanged |
 | Gateway reconnect and bandwidth switch | Real outcome reported; reopen portal if authorization is no longer valid |
 | Existing direct RDP and file import | Correct target/ports, existing display modes, clipboard/audio settings, no regression |
 

@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "Utiliser les mêmes identifiants pour la passerelle et l’hôte distant";
 "external.gateway.unsupported" = "Configuration de passerelle non prise en charge ou autorisation du portail manquante.";
 "session.error.portalConnectionFailed" = "La connexion au portail a échoué. Relancez la connexion depuis le portail.";
+"external.rememberCredentials" = "Mémoriser les identifiants de connexion";
+"connect.portalCredentials" = "Identifiants du portail";
+"connect.forgetCredentials" = "Oublier les identifiants de connexion";

@@ -119,12 +119,18 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     private func routeExternalRequest(_ request: ExternalRDPRequest, prefill: ClientLaunchPayload? = nil) {
         let profiles = profileStore.loadProfiles()
-        let matched = RDPLaunchRouter.isWhitelisted(request, profiles: profiles)
-        let storedPassword = prefill?.password ?? matched.flatMap { profileStore.loadPassword(for: $0.id) } ?? ""
+        let matchingProfiles = profiles.filter { profile in
+            guard let prefill, !prefill.username.isEmpty else { return true }
+            return profile.matchesIdentity(host: request.host, port: request.port,
+                                           domain: prefill.domain, username: prefill.username)
+        }
+        let matched = RDPLaunchRouter.isWhitelisted(request, profiles: matchingProfiles)
+        let storedPassword = prefill.flatMap { $0.password.isEmpty ? nil : $0.password }
+            ?? matched.flatMap { profileStore.loadPassword(for: $0.id) } ?? ""
 
         // Non-whitelisted hosts, hosts requesting drive redirection, or missing credentials
         // ALWAYS require explicit user confirmation before any network/credential submission.
-        if request.canConnect, request.rdpFilePath == nil,
+        if request.canConnect, prefill == nil, request.rdpFilePath == nil || request.requiresPortal,
            let matched, matched.rdpFilePath == nil, !storedPassword.isEmpty, !request.driveRedirectionRequested {
             var updated = matched
             updated.lastUsedAt = Date()
@@ -139,15 +145,17 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         let confirmID = UUID()
         let model = ExternalLaunchConfirmModel(
             request: request,
+            profiles: profiles,
             matchedProfile: matched,
             storedPassword: storedPassword,
             prefill: prefill
         )
         let view = ExternalLaunchConfirmationView(
             model: model,
-            onConfirm: { [weak self] payload, saveToWhitelist in
+            onConfirm: { [weak self] confirmed, remember in
                 guard let self, request.canConnect else { return }
-                if saveToWhitelist {
+                var payload = confirmed
+                if remember && (!request.requiresPortal || !payload.password.isEmpty) {
                     let profile = ClientConnectionProfile(
                         id: payload.profileID ?? UUID(),
                         name: payload.name,
@@ -164,6 +172,12 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
                     if !payload.password.isEmpty {
                         self.profileStore.savePassword(payload.password, for: profile.id)
                     }
+                } else if request.requiresPortal {
+                    // Unchecking remember forgets this account, not another matched account.
+                    if !remember, let id = payload.profileID, id == matched?.id {
+                        _ = try? self.profileStore.delete(id: id)
+                    }
+                    payload.profileID = nil
                 }
                 self.confirmWindows.removeValue(forKey: confirmID)?.close()
                 self.openSession(payload: payload, credentials: request.credentials)

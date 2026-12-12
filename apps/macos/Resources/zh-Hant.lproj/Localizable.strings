@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "閘道與遠端主機使用相同認證資料";
 "external.gateway.unsupported" = "不支援的閘道設定或缺少入口網站授權。";
 "session.error.portalConnectionFailed" = "入口網站連線失敗，請從入口網站重新連線。";
+"external.rememberCredentials" = "記住登入憑證";
+"connect.portalCredentials" = "入口網站憑證";
+"connect.forgetCredentials" = "忘記登入憑證";

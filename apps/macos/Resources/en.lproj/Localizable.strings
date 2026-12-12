@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "Use the same credentials for the gateway and remote host";
 "external.gateway.unsupported" = "Unsupported gateway configuration or missing portal authorization.";
 "session.error.portalConnectionFailed" = "Portal connection failed. Reopen the connection from the portal.";
+"external.rememberCredentials" = "Remember login credentials";
+"connect.portalCredentials" = "Portal credentials";
+"connect.forgetCredentials" = "Forget login credentials";

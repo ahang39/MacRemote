@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "ゲートウェイとリモートホストに同じ資格情報を使用";
 "external.gateway.unsupported" = "未対応のゲートウェイ設定、またはポータル認証がありません。";
 "session.error.portalConnectionFailed" = "ポータル接続に失敗しました。ポータルから再接続してください。";
+"external.rememberCredentials" = "ログイン資格情報を記憶";
+"connect.portalCredentials" = "ポータルの資格情報";
+"connect.forgetCredentials" = "ログイン資格情報を削除";

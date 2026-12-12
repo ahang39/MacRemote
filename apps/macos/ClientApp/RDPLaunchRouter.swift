@@ -18,6 +18,7 @@ struct ExternalRDPRequest: Equatable {
     var gateway: GatewayConfiguration?
     var credentials: SessionCredentials
     var gatewayHostname: String { gateway?.hostname ?? "" }
+    var requiresPortal: Bool { gateway?.requiresPortal == true }
     var canConnect: Bool {
         guard let gateway else { return credentials.gatewayAccessToken == nil }
         return gateway.isSupported && (gateway.requiresPortal == (credentials.gatewayAccessToken != nil))
@@ -207,24 +208,62 @@ enum RDPLaunchRouter {
 final class ExternalLaunchConfirmModel: ObservableObject {
     let request: ExternalRDPRequest
     let matchedProfile: ClientConnectionProfile?
-    @Published var accountType: ClientAccountType
-    @Published var domain: String
-    @Published var username: String
+    private let profiles: [ClientConnectionProfile]
+    @Published var accountType: ClientAccountType {
+        didSet { if oldValue != accountType { password = "" } }
+    }
+    @Published var domain: String {
+        didSet { if oldValue != domain { password = "" } }
+    }
+    @Published var username: String {
+        didSet { if oldValue != username { password = "" } }
+    }
     @Published var password: String
     @Published var mode: BandwidthMode
-    @Published var saveToWhitelist: Bool
+    @Published var remember: Bool
 
-    init(request: ExternalRDPRequest, matchedProfile: ClientConnectionProfile?, storedPassword: String, prefill: ClientLaunchPayload? = nil) {
+    init(request: ExternalRDPRequest, profiles: [ClientConnectionProfile], matchedProfile: ClientConnectionProfile?, storedPassword: String, prefill: ClientLaunchPayload? = nil) {
         self.request = request
+        self.profiles = profiles
         self.matchedProfile = matchedProfile
-        let resolvedDomain = prefill?.domain ?? (request.domain.isEmpty ? (matchedProfile?.domain ?? "") : request.domain)
-        let resolvedUser = prefill?.username ?? (request.username.isEmpty ? (matchedProfile?.username ?? "") : request.username)
+        let identityPrefill = prefill.flatMap { $0.username.isEmpty ? nil : $0 }
+        let resolvedDomain = identityPrefill?.domain ?? (request.domain.isEmpty ? (matchedProfile?.domain ?? "") : request.domain)
+        let resolvedUser = identityPrefill?.username ?? (request.username.isEmpty ? (matchedProfile?.username ?? "") : request.username)
         self.domain = resolvedDomain
         self.username = resolvedUser
-        self.accountType = ClientAccountType.infer(domain: resolvedDomain, username: resolvedUser)
-        self.password = storedPassword
+        let inferredType = ClientAccountType.infer(domain: resolvedDomain, username: resolvedUser)
+        self.accountType = inferredType
+        let identity = inferredType.resolve(domain: resolvedDomain, username: resolvedUser)
+        let matchesSavedAccount = matchedProfile?.matchesIdentity(
+            host: request.host, port: request.port, domain: identity.domain, username: identity.user
+        ) == true
+        self.password = (prefill?.password.isEmpty == false || matchesSavedAccount) ? storedPassword : ""
         self.mode = prefill?.bandwidthMode ?? matchedProfile?.bandwidthMode ?? .high
-        self.saveToWhitelist = matchedProfile != nil && request.gateway == nil && request.rdpFilePath == nil
+        self.remember = matchedProfile != nil && (request.requiresPortal || (request.gateway == nil && request.rdpFilePath == nil))
+    }
+
+    func makePayload() -> ClientLaunchPayload {
+        let identity = accountType.resolve(domain: domain, username: username)
+        let existing = profiles.first {
+            $0.gateway == request.gateway && $0.rdpFilePath == nil &&
+            $0.matchesIdentity(host: request.host, port: request.port, domain: identity.domain, username: identity.user)
+        }
+        let profile = ClientConnectionProfile(
+            id: existing?.id ?? UUID(),
+            name: existing?.name ?? request.host,
+            host: request.host,
+            port: request.port,
+            domain: identity.domain,
+            username: identity.user,
+            bandwidthMode: mode,
+            trustedCertFingerprint: existing?.trustedCertFingerprint,
+            gateway: request.gateway,
+            lastUsedAt: Date()
+        )
+        var payload = ClientLaunchPayload(profile: profile, password: password)
+        payload.redirectClipboard = request.clipboardRedirectionRequested
+        payload.audioLocalPlayback = request.audioLocalPlayback
+        return payload
     }
 }
 
@@ -329,7 +368,10 @@ struct ExternalLaunchConfirmationView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Toggle(L10n.tr("external.saveWhitelist", default: "Save host to trusted whitelist"), isOn: $model.saveToWhitelist)
+            Toggle(model.request.requiresPortal
+                   ? L10n.tr("external.rememberCredentials", default: "Remember login credentials")
+                   : L10n.tr("external.saveWhitelist", default: "Save host to trusted whitelist"),
+                   isOn: $model.remember)
                 .toggleStyle(.checkbox)
                 .font(.caption)
 
@@ -338,25 +380,7 @@ struct ExternalLaunchConfirmationView: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(L10n.tr("connect.button", default: "Connect")) {
-                    let identity = model.accountType.resolve(
-                        domain: model.domain, username: model.username
-                    )
-                    let profile = ClientConnectionProfile(
-                        id: model.matchedProfile?.id ?? UUID(),
-                        name: model.matchedProfile?.name ?? model.request.host,
-                        host: model.request.host,
-                        port: model.request.port,
-                        domain: identity.domain,
-                        username: identity.user,
-                        bandwidthMode: model.mode,
-                        trustedCertFingerprint: model.matchedProfile?.trustedCertFingerprint,
-                        gateway: model.request.gateway,
-                        lastUsedAt: Date()
-                    )
-                    var payload = ClientLaunchPayload(profile: profile, password: model.password)
-                    payload.redirectClipboard = model.request.clipboardRedirectionRequested
-                    payload.audioLocalPlayback = model.request.audioLocalPlayback
-                    onConfirm(payload, model.saveToWhitelist)
+                    onConfirm(model.makePayload(), model.remember)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!model.request.canConnect)

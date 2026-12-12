@@ -10,7 +10,7 @@ private func check(_ condition: @autoclosure () -> Bool, _ message: String, line
 
 @main
 struct TestClientLaunchAndGame {
-    static func main() throws {
+    @MainActor static func main() throws {
         // 1. Standard Microsoft rdp:// URI parsing (raw and percent-encoded colons)
         let rawURI = "rdp://full%20address=s:203.0.113.42:3390&username=s:CORP%5Calice&gatewayhostname=s:gw.example.com&drivestoredirect=s:*&remoteapplicationmode=i:1"
         let parsed = RDPLaunchRouter.parseURIString(rawURI)
@@ -73,6 +73,37 @@ struct TestClientLaunchAndGame {
         check(RDPLaunchRouter.isWhitelisted(portal, profiles: [portalProfile]) != nil, "Exact route trusted")
         let direct = ClientConnectionProfile(host: portal.host, port: portal.port)
         check(RDPLaunchRouter.isWhitelisted(portal, profiles: [direct]) == nil, "Direct trust cannot authorize gateway")
+        // A fresh portal launch must resolve the same remembered account, not the old token.
+        let remembered = ClientConnectionProfile(
+            host: portal.host, port: portal.port, domain: "DEMO", username: "alice", gateway: portal.gateway
+        )
+        let fresh = RDPLaunchRouter.parseURIString(gatewayURI.replacingOccurrences(of: "fixture%2Bvalue%3D", with: "fixture-new"))!
+        check(fresh.credentials != portal.credentials, "Fresh portal authorization differs")
+        check(RDPLaunchRouter.isWhitelisted(fresh, profiles: [remembered])?.id == remembered.id,
+              "Remembered credentials match independently of portal authorization")
+        let form = ExternalLaunchConfirmModel(request: fresh, profiles: [remembered], matchedProfile: remembered,
+                                              storedPassword: "synthetic-password")
+        check(form.remember && form.username == "alice" && form.domain == "DEMO" &&
+              form.password == "synthetic-password", "Remembered portal account is prefilled")
+        check(form.makePayload().profileID == remembered.id, "Same account retains credential ID")
+        form.username = "bob"
+        check(form.password.isEmpty && form.makePayload().profileID != remembered.id,
+              "Changing account clears old password and uses a different ID")
+        let another = ClientConnectionProfile(
+            host: portal.host, port: portal.port, domain: "DEMO", username: "bob", gateway: portal.gateway
+        )
+        check(RDPLaunchRouter.isWhitelisted(fresh, profiles: [remembered, another]) == nil,
+              "Ambiguous accounts must not automatically choose a saved password")
+        let explicit = RDPLaunchRouter.parseURIString(gatewayURI + "&username=s:DEMO%5Cbob")!
+        check(RDPLaunchRouter.isWhitelisted(explicit, profiles: [remembered, another])?.id == another.id,
+              "Explicit account selects only its own credential")
+        let selected = ExternalLaunchConfirmModel(request: fresh, profiles: [remembered, another],
+                                                  matchedProfile: nil, storedPassword: "")
+        selected.accountType = .domain
+        selected.domain = "DEMO"
+        selected.username = "bob"
+        check(selected.makePayload().profileID == another.id && selected.password.isEmpty,
+              "Explicit selection reuses record ID without borrowing another password")
         let differentPort = RDPLaunchRouter.parseURIString(gatewayURI.replacingOccurrences(of: ":444", with: ":445"))!
         check(RDPLaunchRouter.isWhitelisted(differentPort, profiles: [portalProfile]) == nil, "Gateway port changes require confirmation")
         let noToken = RDPLaunchRouter.parseURIString(gatewayURI.components(separatedBy: "&gatewayaccesstoken=").first!)!

@@ -541,7 +541,7 @@ struct MacRemoteMenu: View {
                         HStack(spacing: 6) {
                             TextField(L10n.tr("connect.nicknamePlaceholder", default: "Nickname (optional)"), text: $clientUI.profileName)
                                 .textFieldStyle(.roundedBorder)
-                            if clientUI.editingProfileID == nil {
+                            if clientUI.editingProfileID == nil && clientUI.rdpFilePath == nil {
                                 Toggle(L10n.tr("connect.save", default: "Save"), isOn: $clientUI.saveProfile)
                                     .toggleStyle(.checkbox)
                                     .controlSize(.small)
@@ -606,13 +606,20 @@ struct MacRemoteMenu: View {
     }
 
     @ViewBuilder private var savedDevicesCard: some View {
-        if !clientUI.profiles.isEmpty {
+        savedProfilesCard(title: L10n.tr("connect.savedComputers", default: "Saved computers"), profiles: clientUI.savedComputers)
+        savedProfilesCard(title: L10n.tr("connect.portalCredentials", default: "Portal credentials"), profiles: clientUI.portalCredentials)
+    }
+
+    @ViewBuilder private func savedProfilesCard(title: String, profiles: [ClientConnectionProfile]) -> some View {
+        if !profiles.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
-                Text(L10n.tr("connect.savedComputers", default: "Saved computers"))
+                Text(title)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
 
-                ForEach(clientUI.profiles) { profile in
+                ForEach(profiles) { profile in
+                    let account = profile.requiresPortal && !profile.domain.isEmpty
+                        ? "\(profile.domain)\\\(profile.username)" : profile.username
                     let isEditingThis = clientUI.editingProfileID == profile.id
                     let isPendingDelete = clientUI.pendingDeleteProfileID == profile.id
                     HStack(spacing: 8) {
@@ -627,12 +634,16 @@ struct MacRemoteMenu: View {
                                     .font(.callout.weight(.medium))
                                     .lineLimit(1)
                             }
-                            Text(profile.username.isEmpty
-                                 ? profile.endpointLabel
-                                 : "\(profile.endpointLabel) · \(profile.username)")
+                            Text(account.isEmpty ? profile.endpointLabel : "\(profile.endpointLabel) · \(account)")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                            if let gateway = profile.gateway, profile.requiresPortal {
+                                Text(gateway.endpointLabel)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
 
                         Spacer(minLength: 4)
@@ -650,6 +661,16 @@ struct MacRemoteMenu: View {
                             .buttonStyle(.borderedProminent)
                             .tint(.red)
                             .controlSize(.mini)
+                        } else if profile.requiresPortal {
+                            Button {
+                                clientUI.requestDelete(profile)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help(L10n.tr("connect.forgetCredentials", default: "Forget login credentials"))
+                            .accessibilityLabel(L10n.tr("connect.forgetCredentials", default: "Forget login credentials"))
                         } else {
                             Button {
                                 clientUI.toggleProfileMode(profile)
@@ -692,16 +713,20 @@ struct MacRemoteMenu: View {
                         }
                     }
                     .contextMenu {
-                        Button(L10n.tr("connect.button", default: "Connect")) { clientUI.connectSaved(profile) }
-                        Button(L10n.tr("connect.editQuickConnect", default: "Edit in Quick Connect")) { clientUI.loadIntoQuickConnect(profile) }
-                        Divider()
-                        Button(profile.bandwidthMode == .high
-                               ? L10n.tr("connect.switchToLow", default: "Switch to Low Bandwidth")
-                               : L10n.tr("connect.switchToHigh", default: "Switch to High Bandwidth")) {
-                            clientUI.toggleProfileMode(profile)
+                        if !profile.requiresPortal {
+                            Button(L10n.tr("connect.button", default: "Connect")) { clientUI.connectSaved(profile) }
+                            Button(L10n.tr("connect.editQuickConnect", default: "Edit in Quick Connect")) { clientUI.loadIntoQuickConnect(profile) }
+                            Divider()
+                            Button(profile.bandwidthMode == .high
+                                   ? L10n.tr("connect.switchToLow", default: "Switch to Low Bandwidth")
+                                   : L10n.tr("connect.switchToHigh", default: "Switch to High Bandwidth")) {
+                                clientUI.toggleProfileMode(profile)
+                            }
+                            Divider()
                         }
-                        Divider()
-                        Button(L10n.tr("common.delete", default: "Delete"), role: .destructive) { clientUI.requestDelete(profile) }
+                        Button(profile.requiresPortal
+                               ? L10n.tr("connect.forgetCredentials", default: "Forget login credentials")
+                               : L10n.tr("common.delete", default: "Delete"), role: .destructive) { clientUI.requestDelete(profile) }
                     }
                 }
             }
@@ -870,6 +895,9 @@ final class ClientConnectViewModel: ObservableObject {
     @Published private(set) var profiles: [ClientConnectionProfile] = []
     @Published private(set) var handlerSnapshot: DefaultHandlerSnapshot = DefaultHandlerService.inspect()
 
+    var savedComputers: [ClientConnectionProfile] { profiles.filter { !$0.requiresPortal } }
+    var portalCredentials: [ClientConnectionProfile] { profiles.filter { $0.requiresPortal } }
+
     var editingProfile: ClientConnectionProfile? {
         guard let editingProfileID else { return nil }
         return profiles.first { $0.id == editingProfileID }
@@ -881,13 +909,13 @@ final class ClientConnectViewModel: ObservableObject {
         self.store = store
         let loaded = store.loadProfiles()
         profiles = loaded
-        quickConnectExpanded = loaded.isEmpty
+        quickConnectExpanded = savedComputers.isEmpty
     }
 
     func reloadProfiles() {
         let loaded = store.loadProfiles()
         profiles = loaded
-        if loaded.isEmpty {
+        if savedComputers.isEmpty {
             quickConnectExpanded = true
         }
         handlerSnapshot = DefaultHandlerService.inspect()
@@ -1000,7 +1028,8 @@ final class ClientConnectViewModel: ObservableObject {
             rdpFilePath: rdpFilePath,
             lastUsedAt: Date()
         )
-        if saveProfile {
+        // External file saves are decided only after the client confirms the parsed route.
+        if saveProfile && rdpFilePath == nil {
             do {
                 profiles = try store.upsert(profile)
                 if !password.isEmpty {
@@ -1036,7 +1065,7 @@ final class ClientConnectViewModel: ObservableObject {
         }
         let identity = accountType.resolve(domain: domain, username: username)
         if existingProfiles.contains(where: {
-            $0.id != id && $0.matchesIdentity(host: parsed.host, port: parsed.port,
+            !$0.requiresPortal && $0.id != id && $0.matchesIdentity(host: parsed.host, port: parsed.port,
                                               domain: identity.domain, username: identity.user)
         }) {
             errorText = L10n.tr("connect.error.duplicateProfile",
@@ -1074,12 +1103,13 @@ final class ClientConnectViewModel: ObservableObject {
         bandwidthMode = .high
         rdpFilePath = nil
         saveProfile = false
-        quickConnectExpanded = profiles.isEmpty
+        quickConnectExpanded = savedComputers.isEmpty
         credentialsExpanded = true
         errorText = nil
     }
 
     func connectSaved(_ profile: ClientConnectionProfile) {
+        guard !profile.requiresPortal else { return }
         errorText = nil
         pendingDeleteProfileID = nil
         var updated = profile
@@ -1092,6 +1122,7 @@ final class ClientConnectViewModel: ObservableObject {
     }
 
     func loadIntoQuickConnect(_ profile: ClientConnectionProfile) {
+        guard !profile.requiresPortal else { return }
         editingProfileID = profile.id
         pendingDeleteProfileID = nil
         saveProfile = false

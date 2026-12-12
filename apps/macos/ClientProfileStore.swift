@@ -134,6 +134,8 @@ struct ClientConnectionProfile: Codable, Identifiable, Equatable {
         self.lastUsedAt = lastUsedAt
     }
 
+    var requiresPortal: Bool { gateway?.requiresPortal == true }
+
     var displayTitle: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? host : trimmed

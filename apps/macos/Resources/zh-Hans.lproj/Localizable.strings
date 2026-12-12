@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "网关和远程主机使用相同凭据";
 "external.gateway.unsupported" = "不支持的网关配置或缺少门户授权。";
 "session.error.portalConnectionFailed" = "门户连接失败，请从门户重新发起连接。";
+"external.rememberCredentials" = "记住登录凭据";
+"connect.portalCredentials" = "门户凭据";
+"connect.forgetCredentials" = "忘记登录凭据";

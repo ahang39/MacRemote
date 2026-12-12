@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "Dieselben Anmeldedaten für Gateway und Remotehost verwenden";
 "external.gateway.unsupported" = "Nicht unterstützte Gateway-Konfiguration oder fehlende Portalautorisierung.";
 "session.error.portalConnectionFailed" = "Portalverbindung fehlgeschlagen. Starten Sie die Verbindung erneut über das Portal.";
+"external.rememberCredentials" = "Anmeldedaten merken";
+"connect.portalCredentials" = "Portal-Anmeldedaten";
+"connect.forgetCredentials" = "Anmeldedaten vergessen";

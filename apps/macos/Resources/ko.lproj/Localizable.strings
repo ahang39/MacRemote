@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "게이트웨이와 원격 호스트에 동일한 자격 증명 사용";
 "external.gateway.unsupported" = "지원되지 않는 게이트웨이 설정이거나 포털 인증이 없습니다.";
 "session.error.portalConnectionFailed" = "포털 연결에 실패했습니다. 포털에서 다시 연결하세요.";
+"external.rememberCredentials" = "로그인 자격 증명 기억";
+"connect.portalCredentials" = "포털 자격 증명";
+"connect.forgetCredentials" = "로그인 자격 증명 삭제";

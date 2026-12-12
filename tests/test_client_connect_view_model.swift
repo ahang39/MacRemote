@@ -37,6 +37,25 @@ struct TestClientConnectViewModel {
         precondition(model.address == "[2001:db8::3]:3391" && model.domain == "CORP" && model.username == "charlie", "Imported endpoint and account")
         precondition(model.rdpFilePath == rdp.path && model.errorText == nil, "Import succeeds")
         precondition(store.loadProfiles().count == 2, "Import does not write saved profiles")
+        // Portal records share the existing profile store but are not launchable favorites.
+        let portal = ClientConnectionProfile(
+            name: "Portal", host: first.host, domain: first.domain, username: first.username,
+            gateway: GatewayConfiguration(hostname: "gateway.example.test", port: 443,
+                                          usageMethod: 1, profileUsageMethod: 1,
+                                          credentialsSource: 5, useSameCredentials: false)
+        )
+        _ = try store.upsert(portal)
+        model.reloadProfiles()
+        precondition(Set(model.savedComputers.map(\.id)) == Set([first.id, second.id]), "Saved computers exclude portal records")
+        precondition(model.portalCredentials.map(\.id) == [portal.id], "Portal credentials appear separately")
+        model.loadIntoQuickConnect(portal)
+        precondition(model.editingProfileID == nil, "Portal credentials cannot be edited into a direct route")
+        model.connectSaved(portal)
+        precondition(!model.isLaunching, "Portal credentials cannot start a connection without a portal launch")
+        model.requestDelete(portal)
+        model.deleteProfile(portal)
+        precondition(model.portalCredentials.isEmpty && model.savedComputers.count == 2,
+                     "Forgetting a portal credential leaves ordinary computers unchanged")
         print("test_client_connect_view_model: PASS")
     }
 }

@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "Usar las mismas credenciales para la puerta de enlace y el host remoto";
 "external.gateway.unsupported" = "Configuración de puerta de enlace no compatible o falta autorización del portal.";
 "session.error.portalConnectionFailed" = "Falló la conexión del portal. Vuelve a conectarte desde el portal.";
+"external.rememberCredentials" = "Recordar credenciales de inicio de sesión";
+"connect.portalCredentials" = "Credenciales del portal";
+"connect.forgetCredentials" = "Olvidar credenciales de inicio de sesión";

@@ -244,3 +244,6 @@
 "external.gateway.sameCredentials" = "Usar as mesmas credenciais para o gateway e o host remoto";
 "external.gateway.unsupported" = "Configuração de gateway não suportada ou autorização do portal em falta.";
 "session.error.portalConnectionFailed" = "Falha na ligação do portal. Volte a ligar a partir do portal.";
+"external.rememberCredentials" = "Memorizar credenciais de início de sessão";
+"connect.portalCredentials" = "Credenciais do portal";
+"connect.forgetCredentials" = "Esquecer credenciais de início de sessão";
