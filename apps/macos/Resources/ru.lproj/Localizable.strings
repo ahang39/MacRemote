@@ -249,3 +249,5 @@
 "connect.forgetCredentials" = "Забыть учётные данные";
 "update.check" = "Проверить обновления…";
 "session.sectionTitle" = "Сеанс";
+"server.launchAtLogin" = "Открывать при входе";
+"server.loginItemApproval" = "Разрешить в Системных настройках…";

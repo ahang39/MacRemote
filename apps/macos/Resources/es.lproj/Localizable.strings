@@ -249,3 +249,5 @@
 "connect.forgetCredentials" = "Olvidar credenciales de inicio de sesión";
 "update.check" = "Buscar actualizaciones…";
 "session.sectionTitle" = "Sesión";
+"server.launchAtLogin" = "Abrir al iniciar sesión";
+"server.loginItemApproval" = "Permitir en Ajustes del Sistema…";

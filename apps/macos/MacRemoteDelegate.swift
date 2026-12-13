@@ -1,5 +1,7 @@
 import AppKit
+import Combine
 import Foundation
+import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -44,6 +46,7 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
         ) { [weak self] _ in
             Task { @MainActor in self?.reanchorSettingsAfterDisplayChange() }
         }
+        LoginItemSettings.shared.registerDefault()
         MacRemoteController.shared.refresh()
         UpdateController.shared.start()
         // Consume the one-time restart marker written by older Sparkle builds.
@@ -175,5 +178,49 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
             NotificationCenter.default.removeObserver(screenObserver)
         }
         MacRemoteController.shared.shutdown()
+    }
+}
+
+
+@MainActor
+final class LoginItemSettings: ObservableObject {
+    static let shared = LoginItemSettings()
+    private let service = SMAppService.mainApp
+    private let initializedKey = "loginItemInitialized"
+
+    @Published private(set) var status: SMAppService.Status = .notRegistered
+    @Published private(set) var errorText: String?
+
+    func refresh() {
+        status = service.status
+    }
+
+    // Opt in once on first launch. Respect subsequent changes in System Settings.
+    func registerDefault() {
+        refresh()
+        guard !UserDefaults.standard.bool(forKey: initializedKey) else { return }
+        UserDefaults.standard.set(true, forKey: initializedKey)
+        if status == .notRegistered { setEnabled(true) }
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(true, forKey: initializedKey)
+        refresh()
+        do {
+            if enabled {
+                if status != .enabled && status != .requiresApproval { try service.register() }
+            } else if status == .enabled || status == .requiresApproval {
+                try service.unregister()
+            }
+            errorText = nil
+        } catch {
+            errorText = error.localizedDescription
+            NSLog("MacRemote login item registration: %@", error.localizedDescription)
+        }
+        refresh()
+    }
+
+    func openSettings() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 }

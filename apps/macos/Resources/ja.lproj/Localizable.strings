@@ -249,3 +249,5 @@
 "connect.forgetCredentials" = "ログイン資格情報を削除";
 "update.check" = "アップデートを確認…";
 "session.sectionTitle" = "セッション";
+"server.launchAtLogin" = "ログイン時に開く";
+"server.loginItemApproval" = "システム設定で許可…";

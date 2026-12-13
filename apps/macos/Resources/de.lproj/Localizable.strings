@@ -249,3 +249,5 @@
 "connect.forgetCredentials" = "Anmeldedaten vergessen";
 "update.check" = "Nach Updates suchen…";
 "session.sectionTitle" = "Sitzung";
+"server.launchAtLogin" = "Bei Anmeldung öffnen";
+"server.loginItemApproval" = "In den Systemeinstellungen erlauben…";

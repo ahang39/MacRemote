@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -28,6 +29,7 @@ struct MacRemoteMenu: View {
     @ObservedObject private var display = DisplayOutputSettings.shared
     @ObservedObject private var remote = RemoteClientSettings.shared
     @ObservedObject private var clientUI = ClientConnectViewModel.shared
+    @ObservedObject private var loginItem = LoginItemSettings.shared
 
     private func navigate(to next: PopoverRoute) {
         withAnimation(.snappy(duration: 0.22)) {
@@ -423,6 +425,32 @@ struct MacRemoteMenu: View {
                 }
                 .font(.system(size: 13))
                 .mrRow()
+
+                MRDivider()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(L10n.tr("server.launchAtLogin", default: "Open at login"), isOn: Binding(
+                        get: { loginItem.status == .enabled || loginItem.status == .requiresApproval },
+                        set: { loginItem.setEnabled($0) }
+                    ))
+                    .toggleStyle(.switch)
+                    .tint(MR.p500)
+
+                    if loginItem.status == .requiresApproval {
+                        Button(L10n.tr("server.loginItemApproval", default: "Allow in System Settings…")) {
+                            loginItem.openSettings()
+                        }
+                        .buttonStyle(.link)
+                    }
+                    if let error = loginItem.errorText {
+                        Text(error)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                    }
+                }
+                .font(.system(size: 13))
+                .mrRow()
+                .onAppear { loginItem.refresh() }
 
                 MRDivider()
 
@@ -905,8 +933,12 @@ struct MacRemoteMenu: View {
         .padding(16)
         .onAppear {
             clientUI.route = .main
+            loginItem.refresh()
             display.reloadSelection()
             clientUI.reloadProfiles()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginItem.refresh()
         }
         .onChange(of: clientUI.selectedTab) { _, _ in
             if clientUI.route != .main { navigate(to: .main) }

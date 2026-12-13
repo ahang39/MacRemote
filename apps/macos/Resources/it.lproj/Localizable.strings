@@ -249,3 +249,5 @@
 "connect.forgetCredentials" = "Dimentica le credenziali di accesso";
 "update.check" = "Verifica aggiornamenti…";
 "session.sectionTitle" = "Sessione";
+"server.launchAtLogin" = "Apri al login";
+"server.loginItemApproval" = "Consenti in Impostazioni di Sistema…";

@@ -249,3 +249,5 @@
 "connect.forgetCredentials" = "Oublier les identifiants de connexion";
 "update.check" = "Rechercher des mises à jour…";
 "session.sectionTitle" = "Session";
+"server.launchAtLogin" = "Ouvrir à la connexion";
+"server.loginItemApproval" = "Autoriser dans Réglages Système…";

@@ -249,3 +249,5 @@
 "connect.forgetCredentials" = "忘记登录凭据";
 "update.check" = "检查更新…";
 "session.sectionTitle" = "会话";
+"server.launchAtLogin" = "登录时自动启动";
+"server.loginItemApproval" = "前往系统设置授权…";

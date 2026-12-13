@@ -249,3 +249,5 @@
 "connect.forgetCredentials" = "忘記登入憑證";
 "update.check" = "檢查更新…";
 "session.sectionTitle" = "工作階段";
+"server.launchAtLogin" = "登入時自動啟動";
+"server.loginItemApproval" = "前往系統設定授權…";

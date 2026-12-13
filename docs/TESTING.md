@@ -220,3 +220,13 @@ end-to-end gateway compatibility result.
   clears the preference; application termination and helper failure do not. Close active remote sessions before installation.
 - Test on Apple Silicon and Intel where available; a successful CI package is
   not by itself an end-to-end in-app upgrade test.
+
+## Login item acceptance
+
+- First launch of the installed app registers the main application with macOS
+  Service Management. Check System Settings → General → Login Items.
+- After logging out and back in, MacRemote opens and starts RDP only if the
+  saved server-enabled preference is on. Turning off login launch in either
+  the app or System Settings must survive reopening the app.
+- If macOS requires approval, the Server settings page exposes the native
+  Login Items settings. Verify this with the fixed self-signed release DMG.

@@ -249,3 +249,5 @@
 "connect.forgetCredentials" = "Forget login credentials";
 "update.check" = "Check for Updates…";
 "session.sectionTitle" = "Session";
+"server.launchAtLogin" = "Open at login";
+"server.loginItemApproval" = "Allow in System Settings…";
