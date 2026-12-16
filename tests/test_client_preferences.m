@@ -6,6 +6,7 @@
 #undef NDEBUG
 #endif
 #include <assert.h>
+#include <malloc/malloc.h>
 #include <freerdp/server/rdpsnd.h>
 #include <opus.h>
 
@@ -331,6 +332,19 @@ int main(void)
         assert(mr_client_preferences_capture_max_fps() == 60);
         assert(mr_client_preferences_stream_profile(&second, &profile));
         assert(profile.maxFps == 60 && profile.pacerBytesPerSec == 0);
+
+        // Simulate a long-lived FreeRDP worker without draining the caller's
+        // pool. Allow background noise, but not one retained key per poll.
+        @autoreleasepool {
+            malloc_statistics_t before, after;
+            malloc_zone_statistics(NULL, &before);
+            for (unsigned i = 0; i < 50000; ++i) {
+                assert(mr_client_preferences_stream_profile(i % 2 ? &first : &second, &profile));
+                assert(profile.maxFps == (i % 2 ? 30 : 60));
+            }
+            malloc_zone_statistics(NULL, &after);
+            assert(after.blocks_in_use < before.blocks_in_use + 5000);
+        }
 
         /* Strict mute discards queued packet and stops sending bytes. */
         holdPacket = true;

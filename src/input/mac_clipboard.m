@@ -109,18 +109,20 @@ static MRClipboardSession *mr_session(CliprdrServerContext *channel)
 static UINT mr_client_capabilities(CliprdrServerContext *channel,
                                   const CLIPRDR_CAPABILITIES *caps)
 {
-    (void)caps;
-    MRClipboardSession *session=mr_session(channel);
-    [mr_clipboard_lock lock];
-    if (!session.closing) {
-        NSPasteboard *board = mr_board();
-        session.ready = YES;
-        session.lastChange = board.changeCount;
-        mr_clipboard_offer(session, [board stringForType:NSPasteboardTypeString],
-                           mr_clipboard_png_from_pasteboard(board));
+    @autoreleasepool {
+        (void)caps;
+        MRClipboardSession *session=mr_session(channel);
+        [mr_clipboard_lock lock];
+        if (!session.closing) {
+            NSPasteboard *board = mr_board();
+            session.ready = YES;
+            session.lastChange = board.changeCount;
+            mr_clipboard_offer(session, [board stringForType:NSPasteboardTypeString],
+                               mr_clipboard_png_from_pasteboard(board));
+        }
+        [mr_clipboard_lock unlock];
+        return CHANNEL_RC_OK;
     }
-    [mr_clipboard_lock unlock];
-    return CHANNEL_RC_OK;
 }
 
 // CLIPRDR responses carry no format ID. Keep one request in flight and retain
@@ -150,33 +152,35 @@ static UINT mr_request_next_format(MRClipboardSession *session)
 static UINT mr_client_format_list(CliprdrServerContext *channel,
                                  const CLIPRDR_FORMAT_LIST *list)
 {
-    CLIPRDR_FORMAT_LIST_RESPONSE response = {0};
-    response.common.msgType = CB_FORMAT_LIST_RESPONSE;
-    response.common.msgFlags = CB_RESPONSE_OK;
-    UINT rc = channel->ServerFormatListResponse(channel, &response);
-    if (rc != CHANNEL_RC_OK) return rc;
+    @autoreleasepool {
+        CLIPRDR_FORMAT_LIST_RESPONSE response = {0};
+        response.common.msgType = CB_FORMAT_LIST_RESPONSE;
+        response.common.msgFlags = CB_RESPONSE_OK;
+        UINT rc = channel->ServerFormatListResponse(channel, &response);
+        if (rc != CHANNEL_RC_OK) return rc;
 
-    UINT32 png = 0, dib = 0, text = 0;
-    for (UINT32 i = 0; i < list->numFormats; i++) {
-        const CLIPRDR_FORMAT *format = &list->formats[i];
-        if (format->formatId == CF_UNICODETEXT) text = format->formatId;
-        if (format->formatId == CF_DIB) dib = format->formatId;
-        if (format->formatName && strcasecmp(format->formatName, "PNG") == 0)
-            png = format->formatId;
-    }
+        UINT32 png = 0, dib = 0, text = 0;
+        for (UINT32 i = 0; i < list->numFormats; i++) {
+            const CLIPRDR_FORMAT *format = &list->formats[i];
+            if (format->formatId == CF_UNICODETEXT) text = format->formatId;
+            if (format->formatId == CF_DIB) dib = format->formatId;
+            if (format->formatName && strcasecmp(format->formatName, "PNG") == 0)
+                png = format->formatId;
+        }
 
-    MRClipboardSession *session = mr_session(channel);
-    [mr_clipboard_lock lock];
-    if (!session.closing) {
-        session.remoteFormats = (MRClipboardFormats){text, png ? png : dib};
-        session.remoteOfferChange = mr_board().changeCount;
-        session.receivedText = nil;
-        session.discardResponse = session.pendingRemoteFormat != 0;
-        if (!session.discardResponse)
-            rc = mr_request_next_format(session);
+        MRClipboardSession *session = mr_session(channel);
+        [mr_clipboard_lock lock];
+        if (!session.closing) {
+            session.remoteFormats = (MRClipboardFormats){text, png ? png : dib};
+            session.remoteOfferChange = mr_board().changeCount;
+            session.receivedText = nil;
+            session.discardResponse = session.pendingRemoteFormat != 0;
+            if (!session.discardResponse)
+                rc = mr_request_next_format(session);
+        }
+        [mr_clipboard_lock unlock];
+        return rc;
     }
-    [mr_clipboard_lock unlock];
-    return rc;
 }
 
 static void mr_commit_remote_clipboard(MRClipboardSession *session,
@@ -211,75 +215,79 @@ static void mr_commit_remote_clipboard(MRClipboardSession *session,
 static UINT mr_client_data_response(CliprdrServerContext *channel,
                                     const CLIPRDR_FORMAT_DATA_RESPONSE *response)
 {
-    MRClipboardSession *session = mr_session(channel);
-    [mr_clipboard_lock lock];
-    UINT rc = CHANNEL_RC_OK;
-    UINT32 format = session.pendingRemoteFormat;
-    if (session.closing || !format) {
-        [mr_clipboard_lock unlock];
-        return rc;
-    }
-
-    session.pendingRemoteFormat = 0;
-    if (session.discardResponse) {
-        session.discardResponse = NO;
-        rc = mr_request_next_format(session);
-        [mr_clipboard_lock unlock];
-        return rc;
-    }
-
-    NSString *text = session.receivedText;
-    NSData *png = nil;
-    if (response->common.msgFlags & CB_RESPONSE_OK) {
-        const BYTE *data = response->requestedFormatData;
-        size_t length = response->common.dataLen;
-        if (format == CF_UNICODETEXT)
-            text = mr_clipboard_decode_unicode(data, length);
-        else if (format == CF_DIB)
-            png = mr_clipboard_png_from_dib(data, length);
-        else if (data) {
-            NSData *encoded = [NSData dataWithBytes:data length:length];
-            if ([NSBitmapImageRep imageRepWithData:encoded])
-                png = encoded;
+    @autoreleasepool {
+        MRClipboardSession *session = mr_session(channel);
+        [mr_clipboard_lock lock];
+        UINT rc = CHANNEL_RC_OK;
+        UINT32 format = session.pendingRemoteFormat;
+        if (session.closing || !format) {
+            [mr_clipboard_lock unlock];
+            return rc;
         }
-    }
 
-    if (session.remoteFormats.image) {
-        session.receivedText = text;
-        rc = mr_request_next_format(session);
-    } else {
-        session.receivedText = nil;
-        mr_commit_remote_clipboard(session, text, png);
+        session.pendingRemoteFormat = 0;
+        if (session.discardResponse) {
+            session.discardResponse = NO;
+            rc = mr_request_next_format(session);
+            [mr_clipboard_lock unlock];
+            return rc;
+        }
+
+        NSString *text = session.receivedText;
+        NSData *png = nil;
+        if (response->common.msgFlags & CB_RESPONSE_OK) {
+            const BYTE *data = response->requestedFormatData;
+            size_t length = response->common.dataLen;
+            if (format == CF_UNICODETEXT)
+                text = mr_clipboard_decode_unicode(data, length);
+            else if (format == CF_DIB)
+                png = mr_clipboard_png_from_dib(data, length);
+            else if (data) {
+                NSData *encoded = [NSData dataWithBytes:data length:length];
+                if ([NSBitmapImageRep imageRepWithData:encoded])
+                    png = encoded;
+            }
+        }
+
+        if (session.remoteFormats.image) {
+            session.receivedText = text;
+            rc = mr_request_next_format(session);
+        } else {
+            session.receivedText = nil;
+            mr_commit_remote_clipboard(session, text, png);
+        }
+        [mr_clipboard_lock unlock];
+        return rc;
     }
-    [mr_clipboard_lock unlock];
-    return rc;
 }
 
 static UINT mr_client_data_request(CliprdrServerContext *channel,
                                    const CLIPRDR_FORMAT_DATA_REQUEST *request)
 {
-    MRClipboardSession *session=mr_session(channel);
-    CLIPRDR_FORMAT_DATA_RESPONSE response={0};
-    response.common.msgType=CB_FORMAT_DATA_RESPONSE;
-    NSData *payload=nil;
-    [mr_clipboard_lock lock];
-    if (!session.closing) {
-        if (request->requestedFormatId==CF_UNICODETEXT)
-            payload=session.snapshot ? mr_clipboard_encode_unicode(session.snapshot) : nil;
-        else if (request->requestedFormatId==MR_CLIPBOARD_PNG_FORMAT)
-            payload=session.imageSnapshot;
-        else if (request->requestedFormatId==CF_DIB)
-            payload=mr_clipboard_dib_from_png(session.imageSnapshot);
+    @autoreleasepool {
+        MRClipboardSession *session=mr_session(channel);
+        CLIPRDR_FORMAT_DATA_RESPONSE response={0};
+        response.common.msgType=CB_FORMAT_DATA_RESPONSE;
+        NSData *payload=nil;
+        [mr_clipboard_lock lock];
+        if (!session.closing) {
+            if (request->requestedFormatId==CF_UNICODETEXT)
+                payload=session.snapshot ? mr_clipboard_encode_unicode(session.snapshot) : nil;
+            else if (request->requestedFormatId==MR_CLIPBOARD_PNG_FORMAT)
+                payload=session.imageSnapshot;
+            else if (request->requestedFormatId==CF_DIB)
+                payload=mr_clipboard_dib_from_png(session.imageSnapshot);
+        }
+        [mr_clipboard_lock unlock];
+        if (payload && payload.length<=UINT32_MAX) {
+            response.common.msgFlags=CB_RESPONSE_OK;
+            response.common.dataLen=(UINT32)payload.length;
+            response.requestedFormatData=payload.bytes;
+        } else {
+            response.common.msgFlags=CB_RESPONSE_FAIL;
+        }
+        return channel->ServerFormatDataResponse(channel,&response);
     }
-    [mr_clipboard_lock unlock];
-    if (payload && payload.length<=UINT32_MAX) {
-        response.common.msgFlags=CB_RESPONSE_OK;
-        response.common.dataLen=(UINT32)payload.length;
-        response.requestedFormatData=payload.bytes;
-    } else {
-        response.common.msgFlags=CB_RESPONSE_FAIL;
-    }
-    return channel->ServerFormatDataResponse(channel,&response);
 }
 
 UINT mr_clipboard_client_connect(rdpShadowClient *client)

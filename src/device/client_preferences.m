@@ -282,16 +282,24 @@ BOOL mr_client_preferences_stream_profile(const rdpShadowClient *client, ShadowS
 {
     if (!out)
         return FALSE;
-    pthread_mutex_lock(&preferencesLock);
-    MRBandwidthMode mode = defaultBandwidth;
-    if (client) {
-        NSNumber *saved = bandwidthByClient[[NSValue valueWithPointer:client]];
-        if (saved)
-            mode = (MRBandwidthMode)[saved intValue];
-        else if (connectedClients.firstObject.pointerValue == client)
-            mode = activeBandwidth;
+    // FreeRDP's long-lived worker can poll several times per frame.
+    // Reuse the connection's key instead of boxing a pointer on every poll.
+    MRBandwidthMode mode;
+    @autoreleasepool {
+        pthread_mutex_lock(&preferencesLock);
+        mode = defaultBandwidth;
+        for (NSValue *identity in connectedClients) {
+            if (identity.pointerValue != client)
+                continue;
+            NSNumber *saved = bandwidthByClient[identity];
+            if (saved)
+                mode = (MRBandwidthMode)[saved intValue];
+            else if (identity == connectedClients.firstObject)
+                mode = activeBandwidth;
+            break;
+        }
+        pthread_mutex_unlock(&preferencesLock);
     }
-    pthread_mutex_unlock(&preferencesLock);
 
     const MRStreamProfile *src = mr_stream_profile_get(mode);
     out->bitrate = src->h264Bitrate;
