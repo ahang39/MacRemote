@@ -41,7 +41,8 @@ add_library(macremote-client-core STATIC
   rdp_client_audio.c
   rdp_client_clipboard.m
   rdp_client_session.c
-  ../input/clipboard_formats.m)
+  ../input/clipboard_formats.m
+  ../input/clipboard_files.m)
 
 target_include_directories(macremote-client-core PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}")
