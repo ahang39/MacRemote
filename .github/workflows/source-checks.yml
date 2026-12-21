@@ -154,4 +154,14 @@ jobs:
             -o "$RUNNER_TEMP/test-karabiner"
           "$RUNNER_TEMP/test-karabiner"
 
+      - name: Clipboard file transfer regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang -fobjc-arc -Wall -Wextra -Werror -x objective-c \
+            tests/test_clipboard_files.m src/input/clipboard_files.m \
+            -framework AppKit -framework Foundation \
+            -o "$RUNNER_TEMP/test-clipboard-files"
+          "$RUNNER_TEMP/test-clipboard-files"
+
 # Source checks only. Do not upload license-incompatible developer binaries.

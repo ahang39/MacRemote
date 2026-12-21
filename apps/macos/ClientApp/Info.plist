@@ -29,6 +29,9 @@
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>CFBundleIconFile</key><string>MacRemote.icns</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSDesktopFolderUsageDescription</key><string>MacRemote Client accesses files you explicitly copy from Desktop so they can be pasted to the remote desktop.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>MacRemote Client accesses files you explicitly copy from Downloads so they can be pasted to the remote desktop.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>MacRemote Client accesses files you explicitly copy from Documents so they can be pasted to the remote desktop.</string>
   <key>NSHumanReadableCopyright</key><string>MacRemote contributors</string>
   <key>CFBundleURLTypes</key>
   <array>

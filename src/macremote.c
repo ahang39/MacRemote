@@ -370,8 +370,7 @@ static int serve(uint16_t port, const char *bind_address, MRBandwidthMode defaul
             mr_headless_update(true, server->ConfigPath,
                                server->clients && ArrayList_Count(server->clients) > 0);
         }
-        (void)CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.10, true);
-        Sleep(80);
+        (void)CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.10, false);
     }
     result = 0;
 

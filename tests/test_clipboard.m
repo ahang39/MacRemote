@@ -14,6 +14,76 @@ static UINT32 mockRequested;
 static unsigned mockRequestCount;
 static UINT32 mockOffered[4];
 static UINT32 mockOfferedCount;
+static unsigned mockLockCount;
+static UINT32 mockLockedId;
+static unsigned mockUnlockCount;
+static UINT32 mockUnlockedId;
+static unsigned mockFileContentRequests;
+static UINT32 mockFileContentStreamId;
+static NSData *mockFileContentResponseData;
+static UINT16 mockFileContentResponseFlags;
+static NSData *mockRemoteSourceFile;
+
+static UINT mock_lock(CliprdrServerContext *ctx,
+                      const CLIPRDR_LOCK_CLIPBOARD_DATA *lockData)
+{
+    (void)ctx;
+    mockLockCount++;
+    mockLockedId = lockData->clipDataId;
+    return CHANNEL_RC_OK;
+}
+
+static UINT mock_unlock(CliprdrServerContext *ctx,
+                        const CLIPRDR_UNLOCK_CLIPBOARD_DATA *unlockData)
+{
+    (void)ctx;
+    mockUnlockCount++;
+    mockUnlockedId = unlockData->clipDataId;
+    return CHANNEL_RC_OK;
+}
+
+static UINT mock_file_contents_response(CliprdrServerContext *ctx,
+                                        const CLIPRDR_FILE_CONTENTS_RESPONSE *resp)
+{
+    (void)ctx;
+    mockFileContentResponseFlags = resp->common.msgFlags;
+    mockFileContentResponseData = (resp->requestedData && resp->cbRequested > 0)
+        ? [NSData dataWithBytes:resp->requestedData length:resp->cbRequested]
+        : [NSData data];
+    return CHANNEL_RC_OK;
+}
+
+static UINT mock_file_contents_request(CliprdrServerContext *ctx,
+                                       const CLIPRDR_FILE_CONTENTS_REQUEST *req)
+{
+    mockFileContentRequests++;
+    UINT32 streamId = req->streamId;
+    mockFileContentStreamId = streamId;
+    UINT32 flags = req->dwFlags;
+    uint64_t offset = ((uint64_t)req->nPositionHigh << 32) | req->nPositionLow;
+    UINT32 cb = req->cbRequested;
+    NSData *src = mockRemoteSourceFile;
+
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+        CLIPRDR_FILE_CONTENTS_RESPONSE resp = {0};
+        resp.common.msgType = CB_FILECONTENTS_RESPONSE;
+        resp.streamId = streamId;
+        NSData *payload = nil;
+        if (flags & FILECONTENTS_SIZE) {
+            payload = mr_clipboard_encode_u64_le(src.length);
+        } else if (flags & FILECONTENTS_RANGE) {
+            NSUInteger off = (NSUInteger)offset;
+            NSUInteger len = off < src.length ? MIN((NSUInteger)cb, src.length - off) : 0;
+            payload = len ? [src subdataWithRange:NSMakeRange(off, len)] : [NSData data];
+        }
+        resp.common.msgFlags = CB_RESPONSE_OK;
+        resp.cbRequested = (UINT32)payload.length;
+        resp.requestedData = payload.length ? payload.bytes : NULL;
+        resp.common.dataLen = 4 + resp.cbRequested;
+        (void)mr_client_file_contents_response(ctx, &resp);
+    });
+    return CHANNEL_RC_OK;
+}
 static UINT mock_response(CliprdrServerContext *ctx,
                           const CLIPRDR_FORMAT_DATA_RESPONSE *response)
 {
@@ -120,11 +190,20 @@ int main(void) {
     channel.ServerFormatListResponse=mock_list_response;
     channel.ServerFormatDataRequest=mock_request;
     channel.ServerFormatDataResponse=mock_response;
+    channel.ServerLockClipboardData=mock_lock;
+    channel.ServerUnlockClipboardData=mock_unlock;
+    channel.ServerFileContentsRequest=mock_file_contents_request;
+    channel.ServerFileContentsResponse=mock_file_contents_response;
+    channel.useLongFormatNames=TRUE;
+    channel.streamFileClipEnabled=TRUE;
+    channel.fileClipNoFilePaths=TRUE;
+    channel.canLockClipData=TRUE;
+    channel.hasHugeFileSupport=TRUE;
     session.channel=&channel;
     session.ready=YES;
     mr_clipboard_sessions[[NSValue valueWithPointer:(void *)0x1234]]=session;
 
-    mr_clipboard_offer(session,@"你好\nWorld",png);
+    mr_clipboard_offer_all(session, @"你好\nWorld", png, nil);
     MUST(mockOfferedCount==3);
     MUST(mockOffered[0]==CF_UNICODETEXT);
     MUST(mockOffered[1]==CF_DIB && mockOffered[2]==MR_CLIPBOARD_PNG_FORMAT);
@@ -231,7 +310,7 @@ int main(void) {
     MUST([[remoteBoard dataForType:NSPasteboardTypePNG] isEqualToData:png]);
 
     /* The advertised snapshot must never be substituted with a later copy. */
-    mr_clipboard_offer(session,@"original\ntext",png);
+    mr_clipboard_offer_all(session, @"original\ntext", png, nil);
     [remoteBoard clearContents];
     [remoteBoard setString:@"later" forType:NSPasteboardTypeString];
     req.requestedFormatId=CF_UNICODETEXT;
@@ -239,12 +318,150 @@ int main(void) {
     MUST([mr_clipboard_decode_unicode(mockWire.bytes,mockWire.length)
           isEqualToString:@"original\ntext"]);
 
+    /* Remote Windows -> Mac lazy file transfer through server CLIPRDR hooks. */
+    NSString *tmpRoot = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    MUST([fm createDirectoryAtPath:tmpRoot withIntermediateDirectories:YES attributes:nil error:nil]);
+    NSString *srcPath = [tmpRoot stringByAppendingPathComponent:@"report.txt"];
+    mockRemoteSourceFile = [@"Windows file payload via CLIPRDR!" dataUsingEncoding:NSUTF8StringEncoding];
+    MUST([mockRemoteSourceFile writeToFile:srcPath atomically:YES]);
+    MRClipboardLocalFileSet *wireBuilder =
+        [MRClipboardLocalFileSet fileSetFromFileURLs:@[[NSURL fileURLWithPath:srcPath]]
+                                            maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS];
+    MUST(wireBuilder != nil);
+
+    NSString *cacheDir = [tmpRoot stringByAppendingPathComponent:@"cache"];
+    mr_clipboard_cache_root_override = cacheDir;
+    CLIPRDR_FORMAT fileFmt = {
+        .formatId = 0xC123,
+        .formatName = (char *)MR_CLIPBOARD_FORMAT_NAME_FILEGROUPW,
+    };
+    remoteList.numFormats = 1;
+    remoteList.formats = &fileFmt;
+    MUST(mr_client_format_list(&channel, &remoteList) == CHANNEL_RC_OK);
+    MUST(mockLockCount == 1 && mockLockedId == 1);
+    MUST(mockRequested == 0xC123);
+    MUST(mockFileContentRequests == 0); /* Copy only records descriptor, no content yet. */
+
+    response.common.msgFlags = CB_RESPONSE_OK;
+    response.common.dataLen = (UINT32)wireBuilder.descriptorPayload.length;
+    response.requestedFormatData = wireBuilder.descriptorPayload.bytes;
+    MUST(mr_client_data_response(&channel, &response) == CHANNEL_RC_OK);
+    MUST(mockFileContentRequests == 0);
+    MUST(mr_clipboard_pasteboard_has_remote_file_marker(remoteBoard));
+
+    /* Polling must not trigger our own lazy file provider or echo back. */
+    mr_clipboard_poll();
+    MUST(mockFileContentRequests == 0);
+
+    /* Paste pulls bytes on demand into temp cache and unlocks remote clipDataId. */
+    NSArray<NSURL *> *pastedURLs = [remoteBoard readObjectsForClasses:@[[NSURL class]]
+                                                              options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    MUST(pastedURLs.count == 1);
+    MUST(mockFileContentRequests == 1);
+    MUST(mockUnlockCount == 1 && mockUnlockedId == 1);
+    MUST([[NSData dataWithContentsOfURL:pastedURLs[0]] isEqualToData:mockRemoteSourceFile]);
+
+    /* A fresh copy and paste on the same channel uses a different request ID. */
+    UINT32 firstStreamId = mockFileContentStreamId;
+    MUST(mr_client_format_list(&channel, &remoteList) == CHANNEL_RC_OK);
+    MUST(mr_client_data_response(&channel, &response) == CHANNEL_RC_OK);
+    MUST(mockFileContentRequests == 1);
+    pastedURLs = [remoteBoard readObjectsForClasses:@[[NSURL class]]
+                                            options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    MUST(pastedURLs.count == 1);
+    MUST(mockFileContentRequests == 2 && mockFileContentStreamId != firstStreamId);
+    MUST([[NSData dataWithContentsOfURL:pastedURLs[0]] isEqualToData:mockRemoteSourceFile]);
+
+    /* Mac -> Windows local file copy (with Finder's companion filename string
+       and icon image) must advertise ONLY file formats so Windows apps never
+       fall back to pasting just the filename text. */
+    [remoteBoard clearContents];
+    NSPasteboardItem *finderItem = [NSPasteboardItem new];
+    [finderItem setString:[[NSURL fileURLWithPath:srcPath] fileReferenceURL].absoluteString
+                  forType:NSPasteboardTypeFileURL];
+    [finderItem setString:@"report.txt" forType:NSPasteboardTypeString];
+    [finderItem setData:png forType:NSPasteboardTypePNG];
+    MUST([remoteBoard writeObjects:@[finderItem]]);
+    mr_clipboard_poll();
+    MUST(session.fileSnapshot != nil && session.fileSnapshot.count == 1);
+    MUST(session.snapshot == nil && session.imageSnapshot == nil);
+    BOOL offeredFileGroup = NO, offeredFileContents = NO, offeredDropEffect = NO;
+    BOOL offeredTextOrImage = NO;
+    for (UINT32 i = 0; i < mockOfferedCount; i++) {
+        if (mockOffered[i] == MR_CLIPBOARD_FILEGROUP_FORMAT) offeredFileGroup = YES;
+        if (mockOffered[i] == MR_CLIPBOARD_FILECONTENTS_FORMAT) offeredFileContents = YES;
+        if (mockOffered[i] == MR_CLIPBOARD_DROPEFFECT_FORMAT) offeredDropEffect = YES;
+        if (mockOffered[i] == CF_UNICODETEXT || mockOffered[i] == CF_DIB ||
+            mockOffered[i] == MR_CLIPBOARD_PNG_FORMAT)
+            offeredTextOrImage = YES;
+    }
+    MUST(offeredFileGroup && offeredFileContents && offeredDropEffect);
+    MUST(!offeredTextOrImage);
+
+    CLIPRDR_LOCK_CLIPBOARD_DATA clientLock = {0};
+    clientLock.clipDataId = 7;
+    MUST(mr_client_lock_clipboard_data(&channel, &clientLock) == CHANNEL_RC_OK);
+
+    req.requestedFormatId = MR_CLIPBOARD_FILEGROUP_FORMAT;
+    MUST(mr_client_data_request(&channel, &req) == CHANNEL_RC_OK);
+    MUST(mockWire.length == wireBuilder.descriptorPayload.length);
+
+    req.requestedFormatId = MR_CLIPBOARD_DROPEFFECT_FORMAT;
+    MUST(mr_client_data_request(&channel, &req) == CHANNEL_RC_OK);
+    MUST(mockWire.length == 4 && ((const uint8_t *)mockWire.bytes)[0] == 1);
+
+    /* A normal paste can finish the locked selection after the user copies again. */
+    NSString *nextPath = [tmpRoot stringByAppendingPathComponent:@"next.txt"];
+    NSData *nextCopy = [@"next copy" dataUsingEncoding:NSUTF8StringEncoding];
+    MUST([nextCopy writeToFile:nextPath atomically:YES]);
+    [remoteBoard clearContents];
+    MUST([remoteBoard writeObjects:@[[NSURL fileURLWithPath:nextPath]]]);
+    mr_clipboard_poll();
+
+    CLIPRDR_FILE_CONTENTS_REQUEST fcReq = {0};
+    fcReq.streamId = 10;
+    fcReq.listIndex = 0;
+    fcReq.dwFlags = FILECONTENTS_SIZE;
+    fcReq.cbRequested = 8;
+    fcReq.haveClipDataId = TRUE;
+    fcReq.clipDataId = 7;
+    MUST(mr_client_file_contents_request(&channel, &fcReq) == CHANNEL_RC_OK);
+    MUST(mockFileContentResponseFlags == CB_RESPONSE_OK);
+    uint64_t servedSize = 0;
+    MUST(mr_clipboard_decode_u64_le(mockFileContentResponseData.bytes,
+                                    mockFileContentResponseData.length, &servedSize));
+    MUST(servedSize == mockRemoteSourceFile.length);
+
+    fcReq.streamId = 11;
+    fcReq.dwFlags = FILECONTENTS_RANGE;
+    fcReq.nPositionLow = 0;
+    fcReq.nPositionHigh = 0;
+    fcReq.cbRequested = 1024;
+    MUST(mr_client_file_contents_request(&channel, &fcReq) == CHANNEL_RC_OK);
+    MUST(mockFileContentResponseFlags == CB_RESPONSE_OK);
+    MUST([mockFileContentResponseData isEqualToData:mockRemoteSourceFile]);
+
+    CLIPRDR_UNLOCK_CLIPBOARD_DATA clientUnlock = {0};
+    clientUnlock.clipDataId = 7;
+    MUST(mr_client_unlock_clipboard_data(&channel, &clientUnlock) == CHANNEL_RC_OK);
+
+    fcReq.streamId = 12;
+    fcReq.haveClipDataId = FALSE;
+    MUST(mr_client_file_contents_request(&channel, &fcReq) == CHANNEL_RC_OK);
+    MUST(mockFileContentResponseFlags == CB_RESPONSE_OK);
+    MUST([mockFileContentResponseData isEqualToData:nextCopy]);
+
+    mr_clipboard_cache_root_override = nil;
+    [fm removeItemAtPath:tmpRoot error:nil];
+
     mr_clipboard_pasteboard=nil;
     [remoteBoard releaseGlobally];
     [mr_clipboard_sessions removeAllObjects];
 
     MUST(mr_clipboard_decode_unicode((const uint8_t*)"\x00",1)==nil);
-    puts("PASS: native LF, Windows CRLF, image round-trip, mixed formats and immutable snapshots");
+    puts("PASS: native LF, Windows CRLF, image round-trip, mixed formats, immutable snapshots and bidirectional files");
  }
  return 0;
 }

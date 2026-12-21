@@ -59,7 +59,7 @@ target_link_libraries(remote-audio PUBLIC mac-shadow PkgConfig::OPUS "-framework
 
 add_executable(macremote
   src/macremote.c src/graphics/rdp_graphics.c src/stream/stream_profile.c
-  src/input/mac_clipboard.m src/input/clipboard_formats.m
+  src/input/mac_clipboard.m src/input/clipboard_formats.m src/input/clipboard_files.m
   src/display/device_display.m src/display/headless_virtual.m
   src/device/client_preferences.m)
 target_include_directories(macremote PRIVATE "${src}/server/shadow")
@@ -116,7 +116,10 @@ target_link_libraries(test-freerdp-karabiner-callback PRIVATE mac-shadow)
 macremote_test(karabiner-compat tests/test_karabiner_compat.m)
 target_link_libraries(test-karabiner-compat PRIVATE karabiner-compat)
 
-macremote_test(clipboard-interoperability tests/test_clipboard.m src/input/clipboard_formats.m)
+macremote_test(clipboard-files tests/test_clipboard_files.m src/input/clipboard_files.m)
+target_link_libraries(test-clipboard-files PRIVATE "-framework AppKit" "-framework Foundation")
+
+macremote_test(clipboard-interoperability tests/test_clipboard.m src/input/clipboard_formats.m src/input/clipboard_files.m)
 target_link_libraries(test-clipboard-interoperability PRIVATE
   ${cliprdr_objects} freerdp-shadow "-framework AppKit" "-framework Foundation")
 
