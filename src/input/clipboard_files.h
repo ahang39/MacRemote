@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 #define MR_CLIPBOARD_FILE_MAX_ITEMS 4096U
 #define MR_CLIPBOARD_FILE_PULL_CHUNK_BYTES (256U * 1024U)
 #define MR_CLIPBOARD_FILE_SERVE_MAX_CHUNK_BYTES (4U * 1024U * 1024U)
+#define MR_CLIPBOARD_SINGLE_IMAGE_BITMAP_MAX_BYTES (20ULL * 1024ULL * 1024ULL)
 #define MR_CLIPBOARD_FILE_PULL_TOTAL_TIMEOUT_MS 30000ULL
 #define MR_CLIPBOARD_FILE_PULL_IDLE_TIMEOUT_MS 5000ULL
 #define MR_CLIPBOARD_FILE_CACHE_TTL_SECONDS (30.0 * 60.0)
@@ -68,6 +69,7 @@ NSArray<MRClipboardFileEntry *> *_Nullable mr_clipboard_parse_file_group_descrip
 @interface MRClipboardLocalFileSet : NSObject
 @property(nonatomic, assign, readonly) uint32_t count;
 @property(nonatomic, strong, readonly) NSData *descriptorPayload;
+@property(nonatomic, assign, readonly) BOOL hasSingleImageFile;
 
 + (nullable instancetype)fileSetFromPasteboard:(NSPasteboard *)pasteboard
                                       maxItems:(uint32_t)maxItems;
@@ -79,6 +81,9 @@ NSArray<MRClipboardFileEntry *> *_Nullable mr_clipboard_parse_file_group_descrip
                                     offset:(uint64_t)offset
                                     length:(uint32_t)length
                                   outError:(BOOL *)outError;
+/* Lazily reads and converts a single copied image file to PNG bytes for
+ * remote chat apps (e.g. Windows Teams/WeChat) that paste PNG/DIB bitmaps. */
+- (nullable NSData *)loadSingleImagePNGData;
 @end
 
 /* Encodes an unsigned 64-bit integer as MS-RDPECLIP 8-byte little-endian size. */

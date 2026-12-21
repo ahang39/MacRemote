@@ -401,11 +401,87 @@ static BOOL append_local_directory_children(NSString *dirPath,
     return YES;
 }
 
+static BOOL is_supported_image_extension(NSString *path)
+{
+    NSString *ext = path.pathExtension.lowercaseString;
+    if (ext.length == 0)
+        return NO;
+    static NSSet<NSString *> *exts;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        exts = [NSSet setWithArray:@[
+            @"png", @"jpg", @"jpeg", @"webp", @"gif",
+            @"bmp", @"tif", @"tiff", @"heic", @"heif",
+        ]];
+    });
+    return [exts containsObject:ext];
+}
+
 @implementation MRClipboardLocalFileSet
 
 - (uint32_t)count
 {
     return (uint32_t)self.items.count;
+}
+
+- (BOOL)hasSingleImageFile
+{
+    if (self.items.count != 1)
+        return NO;
+    MRClipboardLocalFileItem *item = self.items[0];
+    if (item.isDirectory || item.fileSize == 0 ||
+        item.fileSize > MR_CLIPBOARD_SINGLE_IMAGE_BITMAP_MAX_BYTES)
+        return NO;
+    return is_supported_image_extension(item.localPath);
+}
+
+- (nullable NSData *)loadSingleImagePNGData
+{
+    if (!self.hasSingleImageFile)
+        return nil;
+    MRClipboardLocalFileItem *item = self.items[0];
+    int fd = open(item.localPath.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0)
+        return nil;
+
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        (uint64_t)st.st_size > MR_CLIPBOARD_SINGLE_IMAGE_BITMAP_MAX_BYTES) {
+        close(fd);
+        return nil;
+    }
+
+    size_t fileSize = (size_t)st.st_size;
+    NSMutableData *raw = [NSMutableData dataWithLength:fileSize];
+    if (!raw) {
+        close(fd);
+        return nil;
+    }
+
+    uint8_t *dst = raw.mutableBytes;
+    size_t totalRead = 0;
+    while (totalRead < fileSize) {
+        ssize_t n = read(fd, dst + totalRead, fileSize - totalRead);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            close(fd);
+            return nil;
+        }
+        if (n == 0)
+            break;
+        totalRead += (size_t)n;
+    }
+    close(fd);
+    if (totalRead != fileSize)
+        return nil;
+
+    NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:raw];
+    if (!rep)
+        return nil;
+    if ([item.localPath.pathExtension.lowercaseString isEqualToString:@"png"])
+        return [raw copy];
+    return [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
 }
 
 + (nullable instancetype)fileSetFromPasteboard:(NSPasteboard *)pasteboard

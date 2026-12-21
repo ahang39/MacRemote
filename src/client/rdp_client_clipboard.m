@@ -178,9 +178,10 @@ static BOOL send_client_file_contents_request(MRClientClipboardState *state,
 static UINT send_client_format_list(MRClientClipboardState *state,
                                     BOOL hasText,
                                     BOOL hasImage,
-                                    BOOL hasFiles)
+                                    BOOL hasFiles,
+                                    BOOL hasSingleImageFile)
 {
-    CLIPRDR_FORMAT formats[4];
+    CLIPRDR_FORMAT formats[6];
     memset(formats, 0, sizeof(formats));
     UINT32 count = 0;
 
@@ -190,13 +191,22 @@ static UINT send_client_format_list(MRClientClipboardState *state,
     pthread_mutex_unlock(&state->stateLock);
 
     if (allowFiles) {
-        /* Avoid advertising Finder's companion filename text / icon alongside files. */
+        /* Avoid advertising Finder's companion filename text / icon alongside files.
+         * For a single image file, also expose PNG/DIB lazily so remote chat apps
+         * can paste the image while Explorer still receives the original file. */
         formats[count].formatId = MR_CLIENT_CLIPBOARD_FILEGROUP_FORMAT;
         formats[count++].formatName = (char *)MR_CLIPBOARD_FORMAT_NAME_FILEGROUPW;
         formats[count].formatId = MR_CLIENT_CLIPBOARD_FILECONTENTS_FORMAT;
         formats[count++].formatName = (char *)MR_CLIPBOARD_FORMAT_NAME_FILECONTENTS;
         formats[count].formatId = MR_CLIENT_CLIPBOARD_DROPEFFECT_FORMAT;
         formats[count++].formatName = (char *)MR_CLIPBOARD_FORMAT_NAME_DROPEFFECT;
+        if (hasSingleImageFile) {
+            formats[count++].formatId = CF_DIB;
+            if (allowLongNames) {
+                formats[count].formatId = MR_CLIENT_CLIPBOARD_PNG_FORMAT;
+                formats[count++].formatName = (char *)"PNG";
+            }
+        }
     } else {
         if (hasText) {
             formats[count++].formatId = CF_UNICODETEXT;
@@ -273,7 +283,11 @@ static void sync_local_on_main(MRClientClipboardState *state, BOOL forceOffer)
         if (batchToCancel)
             [batchToCancel cancel];
 
-        (void)send_client_format_list(state, text != nil, png != nil, files != nil);
+        (void)send_client_format_list(state,
+                                      text != nil,
+                                      png != nil,
+                                      files != nil,
+                                      files != nil && files.hasSingleImageFile);
     }
 }
 
@@ -503,23 +517,41 @@ static UINT on_server_format_data_request(CliprdrClientContext *context,
             return CHANNEL_RC_OK;
 
         NSData *payload = nil;
+        MRClipboardLocalFileSet *fileForImage = nil;
+        BOOL wantImageDib = NO;
         uint32_t requested = request->requestedFormatId;
 
         pthread_mutex_lock(&state->stateLock);
         if (!state->destroyed) {
-            if (requested == CF_UNICODETEXT && state.localTextSnapshot)
+            BOOL servingFiles = (state.localFileSnapshot != nil &&
+                                 state->serverStreamFileClipEnabled &&
+                                 state->serverUseLongFormatNames);
+            if (requested == CF_UNICODETEXT && !servingFiles && state.localTextSnapshot) {
                 payload = mr_clipboard_encode_unicode(state.localTextSnapshot);
-            else if (requested == MR_CLIENT_CLIPBOARD_PNG_FORMAT)
-                payload = state.localPngSnapshot;
-            else if (requested == CF_DIB && state.localPngSnapshot)
-                payload = mr_clipboard_dib_from_png(state.localPngSnapshot);
-            else if (requested == MR_CLIENT_CLIPBOARD_FILEGROUP_FORMAT)
+            } else if (requested == MR_CLIENT_CLIPBOARD_PNG_FORMAT) {
+                if (servingFiles && state.localFileSnapshot.hasSingleImageFile)
+                    fileForImage = state.localFileSnapshot;
+                else if (!servingFiles)
+                    payload = state.localPngSnapshot;
+            } else if (requested == CF_DIB) {
+                if (servingFiles && state.localFileSnapshot.hasSingleImageFile) {
+                    fileForImage = state.localFileSnapshot;
+                    wantImageDib = YES;
+                } else if (!servingFiles && state.localPngSnapshot) {
+                    payload = mr_clipboard_dib_from_png(state.localPngSnapshot);
+                }
+            } else if (requested == MR_CLIENT_CLIPBOARD_FILEGROUP_FORMAT) {
                 payload = state.localFileSnapshot.descriptorPayload;
-            else if (requested == MR_CLIENT_CLIPBOARD_DROPEFFECT_FORMAT &&
-                     state.localFileSnapshot)
+            } else if (requested == MR_CLIENT_CLIPBOARD_DROPEFFECT_FORMAT &&
+                       state.localFileSnapshot) {
                 payload = mr_clipboard_encode_drop_effect_copy();
+            }
         }
         pthread_mutex_unlock(&state->stateLock);
+        if (!payload && fileForImage) {
+            NSData *imgPng = [fileForImage loadSingleImagePNGData];
+            payload = wantImageDib ? mr_clipboard_dib_from_png(imgPng) : imgPng;
+        }
 
         CLIPRDR_FORMAT_DATA_RESPONSE resp = {0};
         resp.common.msgType = CB_FORMAT_DATA_RESPONSE;

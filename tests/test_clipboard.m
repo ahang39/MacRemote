@@ -12,7 +12,7 @@
 static NSData *mockWire;
 static UINT32 mockRequested;
 static unsigned mockRequestCount;
-static UINT32 mockOffered[4];
+static UINT32 mockOffered[8];
 static UINT32 mockOfferedCount;
 static unsigned mockLockCount;
 static UINT32 mockLockedId;
@@ -97,7 +97,7 @@ static UINT mock_formats(CliprdrServerContext *ctx,const CLIPRDR_FORMAT_LIST *li
 {
     (void)ctx;
     mockOfferedCount=list->numFormats;
-    for (UINT32 i=0;i<list->numFormats && i<4;i++)
+    for (UINT32 i=0;i<list->numFormats && i<8;i++)
         mockOffered[i]=list->formats[i].formatId;
     return CHANNEL_RC_OK;
 }
@@ -452,6 +452,36 @@ int main(void) {
     MUST(mr_client_file_contents_request(&channel, &fcReq) == CHANNEL_RC_OK);
     MUST(mockFileContentResponseFlags == CB_RESPONSE_OK);
     MUST([mockFileContentResponseData isEqualToData:nextCopy]);
+
+    /* Single image file copied from Finder advertises file formats AND lazy PNG/DIB
+       (still without CF_UNICODETEXT filename) so Windows chat apps (Teams/WeChat)
+       can paste the image while Explorer still receives the original file. */
+    NSString *imgPath = [tmpRoot stringByAppendingPathComponent:@"photo.png"];
+    MUST([png writeToFile:imgPath atomically:YES]);
+    [remoteBoard clearContents];
+    NSPasteboardItem *imgFinderItem = [NSPasteboardItem new];
+    [imgFinderItem setString:[[NSURL fileURLWithPath:imgPath] fileReferenceURL].absoluteString
+                     forType:NSPasteboardTypeFileURL];
+    [imgFinderItem setString:@"photo.png" forType:NSPasteboardTypeString];
+    MUST([remoteBoard writeObjects:@[imgFinderItem]]);
+    mr_clipboard_poll();
+    MUST(session.fileSnapshot != nil && session.fileSnapshot.hasSingleImageFile);
+    BOOL imgHasFileGroup = NO, imgHasPng = NO, imgHasDib = NO, imgHasText = NO;
+    for (UINT32 i = 0; i < mockOfferedCount; i++) {
+        if (mockOffered[i] == MR_CLIPBOARD_FILEGROUP_FORMAT) imgHasFileGroup = YES;
+        if (mockOffered[i] == MR_CLIPBOARD_PNG_FORMAT) imgHasPng = YES;
+        if (mockOffered[i] == CF_DIB) imgHasDib = YES;
+        if (mockOffered[i] == CF_UNICODETEXT) imgHasText = YES;
+    }
+    MUST(imgHasFileGroup && imgHasPng && imgHasDib && !imgHasText);
+
+    req.requestedFormatId = MR_CLIPBOARD_PNG_FORMAT;
+    MUST(mr_client_data_request(&channel, &req) == CHANNEL_RC_OK);
+    MUST([mockWire isEqualToData:png]);
+
+    req.requestedFormatId = CF_DIB;
+    MUST(mr_client_data_request(&channel, &req) == CHANNEL_RC_OK);
+    MUST(mockWire.length > 40);
 
     mr_clipboard_cache_root_override = nil;
     [fm removeItemAtPath:tmpRoot error:nil];

@@ -150,19 +150,27 @@ static void mr_clipboard_offer_all(MRClipboardSession *session,
     if (!session.ready)
         return;
 
-    CLIPRDR_FORMAT formats[4] = {0};
+    CLIPRDR_FORMAT formats[6] = {0};
     UINT32 count = 0;
     BOOL offerFiles = (files != nil && files.count > 0 &&
                        session.channel && session.channel->streamFileClipEnabled);
     if (offerFiles) {
-        /* Do not also advertise Finder's companion filename string or file icon
-         * image; Windows apps would prefer CF_UNICODETEXT and paste only the filename. */
+        /* Do not advertise Finder's companion filename string or file icon;
+         * Windows apps would prefer CF_UNICODETEXT and paste only the filename.
+         * For a single image file, also advertise PNG/DIB (loaded lazily on
+         * demand) so Windows chat apps (Teams/WeChat) can paste the image while
+         * Explorer still receives the original file via FileGroupDescriptorW. */
         formats[count].formatId = MR_CLIPBOARD_FILEGROUP_FORMAT;
         formats[count++].formatName = (char *)MR_CLIPBOARD_FORMAT_NAME_FILEGROUPW;
         formats[count].formatId = MR_CLIPBOARD_FILECONTENTS_FORMAT;
         formats[count++].formatName = (char *)MR_CLIPBOARD_FORMAT_NAME_FILECONTENTS;
         formats[count].formatId = MR_CLIPBOARD_DROPEFFECT_FORMAT;
         formats[count++].formatName = (char *)MR_CLIPBOARD_FORMAT_NAME_DROPEFFECT;
+        if (files.hasSingleImageFile) {
+            formats[count++].formatId = CF_DIB;
+            formats[count].formatId = MR_CLIPBOARD_PNG_FORMAT;
+            formats[count++].formatName = (char *)"PNG";
+        }
     } else {
         if (text) {
             formats[count++].formatId = CF_UNICODETEXT;
@@ -593,21 +601,35 @@ static UINT mr_client_data_request(CliprdrServerContext *channel,
         CLIPRDR_FORMAT_DATA_RESPONSE response = {0};
         response.common.msgType = CB_FORMAT_DATA_RESPONSE;
         NSData *payload = nil;
+        MRClipboardLocalFileSet *fileForImage = nil;
+        BOOL wantImageDib = NO;
         [mr_clipboard_lock lock];
         if (!session.closing) {
-            if (request->requestedFormatId == CF_UNICODETEXT)
+            if (request->requestedFormatId == CF_UNICODETEXT) {
                 payload = session.snapshot ? mr_clipboard_encode_unicode(session.snapshot) : nil;
-            else if (request->requestedFormatId == MR_CLIPBOARD_PNG_FORMAT)
+            } else if (request->requestedFormatId == MR_CLIPBOARD_PNG_FORMAT) {
                 payload = session.imageSnapshot;
-            else if (request->requestedFormatId == CF_DIB)
-                payload = mr_clipboard_dib_from_png(session.imageSnapshot);
-            else if (request->requestedFormatId == MR_CLIPBOARD_FILEGROUP_FORMAT)
+                if (!payload && session.fileSnapshot.hasSingleImageFile)
+                    fileForImage = session.fileSnapshot;
+            } else if (request->requestedFormatId == CF_DIB) {
+                if (session.imageSnapshot) {
+                    payload = mr_clipboard_dib_from_png(session.imageSnapshot);
+                } else if (session.fileSnapshot.hasSingleImageFile) {
+                    fileForImage = session.fileSnapshot;
+                    wantImageDib = YES;
+                }
+            } else if (request->requestedFormatId == MR_CLIPBOARD_FILEGROUP_FORMAT) {
                 payload = session.fileSnapshot.descriptorPayload;
-            else if (request->requestedFormatId == MR_CLIPBOARD_DROPEFFECT_FORMAT &&
-                     session.fileSnapshot)
+            } else if (request->requestedFormatId == MR_CLIPBOARD_DROPEFFECT_FORMAT &&
+                       session.fileSnapshot) {
                 payload = mr_clipboard_encode_drop_effect_copy();
+            }
         }
         [mr_clipboard_lock unlock];
+        if (!payload && fileForImage) {
+            NSData *imgPng = [fileForImage loadSingleImagePNGData];
+            payload = wantImageDib ? mr_clipboard_dib_from_png(imgPng) : imgPng;
+        }
         if (payload && payload.length <= UINT32_MAX) {
             response.common.msgFlags = CB_RESPONSE_OK;
             response.common.dataLen = (UINT32)payload.length;

@@ -148,6 +148,45 @@ static void test_local_file_set_and_descriptor_roundtrip(void)
     MUST(binIndex != UINT32_MAX);
     NSData *slice = [set readRangeForListIndex:binIndex offset:4096 length:2048 outError:&err];
     MUST(!err && [slice isEqualToData:[binData subdataWithRange:NSMakeRange(4096, 2048)]]);
+    MUST(!set.hasSingleImageFile);
+
+    /* Single image file exposes lazy PNG conversion (PNG passthrough + JPEG transcode),
+     * while multiple image files or non-image files do not. */
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL pixelsWide:4 pixelsHigh:4 bitsPerSample:8
+        samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    MUST(rep != nil);
+    [rep setColor:[NSColor systemOrangeColor] atX:0 y:0];
+    NSData *pngBytes = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    NSData *jpgBytes = [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{}];
+    MUST(pngBytes.length > 0 && jpgBytes.length > 0);
+
+    NSString *pngPath = [srcRoot stringByAppendingPathComponent:@"shot.png"];
+    NSString *jpgPath = [srcRoot stringByAppendingPathComponent:@"photo.JPG"];
+    MUST([pngBytes writeToFile:pngPath atomically:YES]);
+    MUST([jpgBytes writeToFile:jpgPath atomically:YES]);
+
+    MRClipboardLocalFileSet *singlePng = [MRClipboardLocalFileSet
+        fileSetFromFileURLs:@[[NSURL fileURLWithPath:pngPath]]
+                   maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS];
+    MUST(singlePng != nil && singlePng.hasSingleImageFile);
+    MUST([[singlePng loadSingleImagePNGData] isEqualToData:pngBytes]);
+
+    MRClipboardLocalFileSet *singleJpg = [MRClipboardLocalFileSet
+        fileSetFromFileURLs:@[[NSURL fileURLWithPath:jpgPath]]
+                   maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS];
+    MUST(singleJpg != nil && singleJpg.hasSingleImageFile);
+    NSData *convertedPng = [singleJpg loadSingleImagePNGData];
+    MUST(convertedPng.length > 8);
+    NSBitmapImageRep *decoded = [NSBitmapImageRep imageRepWithData:convertedPng];
+    MUST(decoded != nil && decoded.pixelsWide == 4 && decoded.pixelsHigh == 4);
+
+    MRClipboardLocalFileSet *twoImages = [MRClipboardLocalFileSet
+        fileSetFromFileURLs:@[[NSURL fileURLWithPath:pngPath], [NSURL fileURLWithPath:jpgPath]]
+                   maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS];
+    MUST(twoImages != nil && !twoImages.hasSingleImageFile);
+    MUST([twoImages loadSingleImagePNGData] == nil);
 
     [fm removeItemAtPath:srcRoot error:nil];
 }
