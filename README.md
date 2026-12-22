@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.4-D48752" alt="v0.9.4"></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.5-D48752" alt="v0.9.5"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-444444?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-%26%20Intel-444444" alt="Apple Silicon and Intel">
   <a href="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml"><img src="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml/badge.svg" alt="Source checks"></a>
@@ -44,12 +44,12 @@ MacRemote brings full **two-way standard RDP** to macOS in a single self-contain
 
 ## Get started
 
-**Latest release: [v0.9.4](https://github.com/ahang39/MacRemote/releases/tag/v0.9.4)** · macOS 14 or newer.
+**Latest release: [v0.9.5](https://github.com/ahang39/MacRemote/releases/tag/v0.9.5)** · macOS 14 or newer.
 
 | Your Mac | Download |
 | --- | --- |
-| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.9.4/MacRemote-v0.9.4-macos-arm64.dmg)** |
-| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.9.4/MacRemote-v0.9.4-macos-x86_64.dmg)** |
+| Apple Silicon (M1, M2, M3, M4 and newer) | **[MacRemote for Apple Silicon (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.9.5/MacRemote-v0.9.5-macos-arm64.dmg)** |
+| Intel (x86_64) | **[MacRemote for Intel (.dmg)](https://github.com/ahang39/MacRemote/releases/download/v0.9.5/MacRemote-v0.9.5-macos-x86_64.dmg)** |
 
 1. Open the DMG and drag **MacRemote.app** into **Applications**.
 2. **To share this Mac:** grant **Screen & System Audio Recording** when prompted, turn on the server toggle (default **TCP 3389**), and connect from Windows via `mstsc /prompt /v:MAC_IP:3389` using your Mac account credentials.
@@ -60,7 +60,7 @@ For diagnostics when Windows `mstsc` does not prompt, use `python3 tools/make-ms
 These packages use a **fixed self-signed release certificate (`Ahang Open Source Release Signing`)** and are **not notarized**. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway**. When upgrading from earlier `v0.2.x` ad-hoc builds, macOS may ask you to remove and re-grant **Screen & System Audio Recording** (and **Accessibility**) once because the signing identity changed; updates signed with the same release certificate keep a consistent identity. Connect over a trusted private network or VPN; do not expose TCP 3389 directly to the Internet.
 
 > [!NOTE]
-> The [v0.9.4 release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.4) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
+> The [v0.9.5 release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.5) and its source archives are published from the same source revision as the attached DMGs. The older v0.2.0 release tag remains unchanged.
 
 ## Native RDP Client (`Connect`)
 
@@ -69,7 +69,7 @@ These packages use a **fixed self-signed release certificate (`Ahang Open Source
 </p>
 <p align="center"><sub>Auto-hiding dark frosted session toolbar (top) &amp; optional corner performance badge (bottom-right)</sub></p>
 
-- **Hardware-accelerated Metal + VideoToolbox pipeline:** Negotiates RDPGFX `AVC444v2` / `AVC420` with RDPEUDP multitransport, CoreAudio `rdpsnd` playback, bidirectional text/image clipboard, and `disp` dynamic resolution.
+- **Hardware-accelerated Metal + VideoToolbox pipeline:** Negotiates RDPGFX `AVC444v2` / `AVC420` with RDPEUDP multitransport, CoreAudio `rdpsnd` playback, bidirectional text/image/file clipboard, and `disp` dynamic resolution.
 - **4K-safe HiDPI & ultrawide scaling:** Automatically remembers your window size, caps High Bandwidth sessions cleanly within `3840 × 2160` (preserving aspect ratio and proportionally scaling Windows DPI so ultrawide 2x displays stay inside H.264 hardware encoder limits), and lets you toggle `HiDPI` / `1x` live.
 - **Resilient reconnect:** Automatically reconnects on transient transport drops (with smart UDP→TCP fallback if a network/TUN drops UDP), keeps the last rendered frame visible while reconnecting, and provides a one-click **Reconnect** action if a remote host reboots.
 - **Auto-hiding HUD & live telemetry:** Hides cleanly 2.5 s after connecting to a subtle top-edge grabber notch; hover the top edge to reveal, press **`⌃⌥H`** to pin/unpin the toolbar, or press **`⌃⌥I`** to toggle the unobtrusive top-right performance badge (`FPS · Bandwidth · Latency · UDP/TCP`).

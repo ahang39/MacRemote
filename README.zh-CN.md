@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.4-D48752" alt="v0.9.4"></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.5-D48752" alt="v0.9.5"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-444444?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-%26%20Intel-444444" alt="Apple Silicon and Intel">
   <a href="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml"><img src="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml/badge.svg" alt="源码检查"></a>
@@ -42,12 +42,12 @@
 
 ## 下载安装
 
-**最新版本：[v0.9.4](https://github.com/ahang39/MacRemote/releases/tag/v0.9.4)** · 要求 macOS 14 或更新版本。
+**最新版本：[v0.9.5](https://github.com/ahang39/MacRemote/releases/tag/v0.9.5)** · 要求 macOS 14 或更新版本。
 
 | Mac 机型 | 下载 |
 | --- | --- |
-| Apple Silicon（M1/M2/M3/M4 等） | **[Apple Silicon 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.4/MacRemote-v0.9.4-macos-arm64.dmg)** |
-| Intel（x86_64） | **[Intel 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.4/MacRemote-v0.9.4-macos-x86_64.dmg)** |
+| Apple Silicon（M1/M2/M3/M4 等） | **[Apple Silicon 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.5/MacRemote-v0.9.5-macos-arm64.dmg)** |
+| Intel（x86_64） | **[Intel 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.5/MacRemote-v0.9.5-macos-x86_64.dmg)** |
 
 1. 打开 DMG，将 **MacRemote.app** 拖进「应用程序」。
 2. **被控（共享此 Mac）：** 按提示授予「屏幕与系统音频录制」权限，开启顶部开关（默认监听 **TCP 3389**）；在 Windows 使用 `mstsc /prompt /v:Mac的IP:3389` 并输入 Mac 账号密码连接。
@@ -58,9 +58,9 @@
 当前 DMG 使用**固定自签名发布证书（`Ahang Open Source Release Signing`），尚未经过 Apple 公证**。首次启动被阻止时，在「系统设置 → 隐私与安全性 → 仍要打开」中允许。从旧版 `v0.2.x`（Ad-hoc 签名）升级时，由于代码签名身份变化，macOS 可能需要你在隐私设置中先移除再重新勾选一次「屏幕与系统音频录制」（以及「辅助功能」）；后续同证书更新可保持身份稳定。建议在可信局域网或 VPN 中使用，不要把 TCP 3389 直接暴露到公网。
 
 > [!NOTE]
-> [v0.9.4 Release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.4) 的源码压缩包与安装包对应同一源码版本。旧 v0.2.0 标签保留历史状态，不再修改。
+> [v0.9.5 Release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.5) 的源码压缩包与安装包对应同一源码版本。旧 v0.2.0 标签保留历史状态，不再修改。
 
-**v0.9.4：** 修复服务端长时间连接及图片剪贴板同步时临时对象持续累积的问题。v0.9.1 及以上版本可在菜单栏选择「检查更新」，安装更新前请关闭远程会话。
+**v0.9.5：** 新增双向标准 RDP 文件剪贴板传输（#3）：Windows 复制文件后仅在 Mac 粘贴时按需拉取，支持粘贴到任意 Finder 目录或聊天附件；Mac 复制单张图片文件（≤ 20 MB）时自动延迟提供 `PNG`/`CF_DIB` 位图，可直接粘贴到 Windows Teams/微信，资源管理器仍接收原文件。v0.9.1 及以上版本可在菜单栏选择「检查更新」，安装更新前请关闭远程会话。
 
 ## 原生 RDP 客户端（`Connect`）
 
@@ -69,7 +69,7 @@
 </p>
 <p align="center"><sub>深色烟熏自动隐藏悬浮控制栏（顶部）与可选常驻极简性能角标（右下预览）</sub></p>
 
-- **Metal + VideoToolbox 硬件管线：** 支持 `RDPGFX` `AVC444v2` / `AVC420` 硬解、RDPEUDP 多传输加速、CoreAudio 低延迟音频、双向文本/图片剪贴板，以及 `disp` 窗口动态分辨率。
+- **Metal + VideoToolbox 硬件管线：** 支持 `RDPGFX` `AVC444v2` / `AVC420` 硬解、RDPEUDP 多传输加速、CoreAudio 低延迟音频、双向文本/图片/文件剪贴板，以及 `disp` 窗口动态分辨率。
 - **4K 安全上限 HiDPI 与超宽屏适配：** 首次按主屏比例开窗并记住窗口尺寸；高带宽模式自动将超宽 2x 分辨率等比封顶在 `3840 × 2160` 以内并折算 Windows DPI（兼顾清晰度与 H.264 编码器宽度上限），顶部支持一键切换 `HiDPI` / `1x`。
 - **断线自动重连与 UDP→TCP 回退：** 会话中途遇网络或 UDP 隧道抖动时保留最后一帧画面并自动重连；若 UDP 短时间内断流则自动回退纯 TCP 保持稳定，彻底中断时支持原地点击 **Reconnect**。
 - **自动隐藏悬浮栏与实时性能监控：** 连上 2.5 秒后自动收起为顶部微光拉手，鼠标触顶唤出；支持 **`⌃⌥H`** 钉住/取消钉住顶部栏、**`⌃⌥I`** 开关右上角极简性能角标（实时显示 `FPS · 码率 · 延迟 · UDP/TCP · 编解码`）。
