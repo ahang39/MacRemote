@@ -1,17 +1,17 @@
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 8c1db2d..088973c 100644
+index 2798d93..f59ab72 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
-@@ -69,6 +69,8 @@
+@@ -72,6 +72,8 @@
  /* how often the sound statistics are logged (debug level) */
  #define MAC_SHADOW_AUDIO_LOG_MS 5000
  
 +static BOOL mac_shadow_has_clients(macShadowSubsystem* mac);
 +
- /* Two clicks closer than this, in time and in points, make a double click */
- #define MAC_SHADOW_CLICK_MS 500
- #define MAC_SHADOW_CLICK_DISTANCE 4.0
-@@ -699,6 +701,8 @@ static void mac_shadow_on_frame(void* context, CVPixelBufferRef frame, const CGR
+ /* FREERDP_SHADOW_MAC_RESIZE=1: the display shared takes the size of the client, in
+  * one of its own modes, and goes back to its mode when the last interactive client
+  * has left. Off by default: it changes what is on the screen of the Mac itself. */
+@@ -715,6 +717,8 @@ static void mac_shadow_on_frame(void* context, CVPixelBufferRef frame, const CGR
  {
  	macShadowSubsystem* mac = (macShadowSubsystem*)context;
  	WINPR_ASSERT(mac);
@@ -20,7 +20,7 @@ index 8c1db2d..088973c 100644
  
  	const CGRect frameRect = CGRectMake(0, 0, (CGFloat)CVPixelBufferGetWidth(frame),
  	                                    (CGFloat)CVPixelBufferGetHeight(frame));
-@@ -794,6 +798,8 @@ static void mac_shadow_on_audio(void* context, const float* samples, size_t fram
+@@ -810,6 +814,8 @@ static void mac_shadow_on_audio(void* context, const float* samples, size_t fram
  {
  	macShadowSubsystem* mac = (macShadowSubsystem*)context;
  	WINPR_ASSERT(mac);
@@ -29,7 +29,7 @@ index 8c1db2d..088973c 100644
  
  	if ((channels != MAC_AUDIO_CHANNELS) || (rate != MAC_AUDIO_RATE))
  	{
-@@ -1232,7 +1238,8 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -1485,7 +1491,8 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  		WLog_ERR(TAG, "the surface could not take the new size");
  
  	/* tried again every second if this fails */
@@ -39,7 +39,7 @@ index 8c1db2d..088973c 100644
  }
  
  static void mac_shadow_check_displays(macShadowSubsystem* mac, UINT64 now, BOOL* lost)
-@@ -1263,8 +1270,9 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1516,8 +1523,9 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  	macShadowSubsystem* mac = (macShadowSubsystem*)arg;
  	wMessagePipe* MsgPipe = mac->common.MsgPipe;
  	HANDLE events[] = { mac->stopEvent, MessageQueue_Event(MsgPipe->In), mac->frameEvent,
@@ -50,7 +50,7 @@ index 8c1db2d..088973c 100644
  	UINT64 restart = 0;
  
  	while (1)
-@@ -1280,17 +1288,56 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1533,17 +1541,56 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  		if ((status == WAIT_FAILED) || (WaitForSingleObject(mac->stopEvent, 0) == WAIT_OBJECT_0))
  			break;
  
@@ -110,7 +110,7 @@ index 8c1db2d..088973c 100644
  		{
  			restart = now + MAC_SHADOW_RESTART_MS;
  			if (mac_shadow_capture_restart(mac))
-@@ -1301,7 +1348,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1554,7 +1601,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  		}
  
  		mac_shadow_check_displays(mac, now, &lost);
@@ -119,7 +119,7 @@ index 8c1db2d..088973c 100644
  			mac_shadow_cursor_update(mac, now);
  
  		wMessage message = WINPR_C_ARRAY_INIT;
-@@ -1315,7 +1362,8 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1568,7 +1615,8 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  		if (WaitForSingleObject(mac->frameEvent, 0) == WAIT_OBJECT_0)
  		{
  			(void)ResetEvent(mac->frameEvent);
@@ -129,20 +129,19 @@ index 8c1db2d..088973c 100644
  		}
  	}
  
-@@ -1408,10 +1456,8 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
+@@ -1712,9 +1760,8 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
  		                              .context = mac };
  	mac->config = config;
  
 -	mac->capture = mac_capture_new(&mac->config);
 -	if (!mac->capture)
 -		return -1;
--
 +	/* Defer SCStream allocation until an authenticated client connects. */
 +	mac->capture = nullptr;
- 	return 1;
- }
  
-@@ -1467,6 +1513,7 @@ static BOOL mac_shadow_client_connect(rdpShadowSubsystem* subsystem,
+ 	/* When MacRemote registers its own clipboard hooks (with file transfer),
+ 	 * skip the upstream pasteboard watcher to avoid duplicate NSPasteboard polling. */
+@@ -1883,6 +1930,7 @@ static BOOL mac_shadow_client_connect(rdpShadowSubsystem* subsystem, rdpShadowCl
  	EnterCriticalSection(&mac->clientLock);
  	if (mac->clients++ == 0)
  	{
@@ -150,7 +149,7 @@ index 8c1db2d..088973c 100644
  		IOPMAssertionID activity = kIOPMNullAssertionID;
  		if (IOPMAssertionDeclareUserActivity(CFSTR("FreeRDP shadow server: a client connected"),
  		                                     kIOPMUserActiveRemote, &activity) == kIOReturnSuccess)
-@@ -1495,6 +1542,7 @@ static void mac_shadow_client_disconnect(rdpShadowSubsystem* subsystem,
+@@ -1912,6 +1960,7 @@ static void mac_shadow_client_disconnect(rdpShadowSubsystem* subsystem, rdpShado
  	EnterCriticalSection(&mac->clientLock);
  	if ((mac->clients > 0) && (--mac->clients == 0))
  	{
@@ -158,7 +157,7 @@ index 8c1db2d..088973c 100644
  		/* Every remote session has ended. Do not leak a held modifier into
  		 * a later mstsc connection, including with no Karabiner installed. */
  		mac->modifiers = 0;
-@@ -1525,12 +1573,7 @@ static int mac_shadow_subsystem_start(rdpShadowSubsystem* subsystem)
+@@ -1959,12 +2008,7 @@ static int mac_shadow_subsystem_start(rdpShadowSubsystem* subsystem)
  		return -1;
  	}
  
@@ -172,7 +171,7 @@ index 8c1db2d..088973c 100644
  	return 1;
  }
  
-@@ -1551,6 +1594,8 @@ static void mac_shadow_subsystem_free(rdpShadowSubsystem* subsystem)
+@@ -1986,6 +2030,8 @@ static void mac_shadow_subsystem_free(rdpShadowSubsystem* subsystem)
  		(void)CloseHandle(mac->frameEvent);
  	if (mac->stopEvent)
  		(void)CloseHandle(mac->stopEvent);
@@ -181,21 +180,22 @@ index 8c1db2d..088973c 100644
  	if (mac->lostEvent)
  		(void)CloseHandle(mac->lostEvent);
  	free(mac);
-@@ -1581,7 +1626,8 @@ static rdpShadowSubsystem* mac_shadow_subsystem_new(void)
+@@ -2018,7 +2064,9 @@ static rdpShadowSubsystem* mac_shadow_subsystem_new(void)
  	mac->frameEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
  	mac->stopEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
  	mac->lostEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
--	if (!mac->frameEvent || !mac->stopEvent || !mac->lostEvent)
+-	if (!mac->interactive || !mac->frameEvent || !mac->stopEvent || !mac->lostEvent)
 +	mac->clientEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
-+	if (!mac->frameEvent || !mac->stopEvent || !mac->lostEvent || !mac->clientEvent)
++	if (!mac->interactive || !mac->frameEvent || !mac->stopEvent || !mac->lostEvent ||
++	    !mac->clientEvent)
  	{
  		mac_shadow_subsystem_free(&mac->common);
  		return nullptr;
 diff --git a/server/shadow/Mac/mac_shadow.h b/server/shadow/Mac/mac_shadow.h
-index 97f4b5d..7b1947b 100644
+index 9951969..ed58954 100644
 --- a/server/shadow/Mac/mac_shadow.h
 +++ b/server/shadow/Mac/mac_shadow.h
-@@ -61,6 +61,7 @@ struct mac_shadow_subsystem
+@@ -62,6 +62,7 @@ struct mac_shadow_subsystem
  	UINT64 displaysChecked;
  	HANDLE thread;
  	HANDLE stopEvent;

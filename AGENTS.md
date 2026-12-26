@@ -4,7 +4,7 @@ Read README.md, docs/PRD.md, docs/ARCHITECTURE.md, docs/TESTING.md and applicabl
 
 - **Milestone: alpha.** Native Apple Silicon and Intel macOS RDP server using FreeRDP Shadow, AppKit and SwiftUI. macOS account authentication over TLS/PAM is the supported default; ADR-0007 is authoritative.
 - Make focused, testable changes. Do not change unrelated software or settings.
-- **FreeRDP 3.33.1 is pinned** (ADR-0001/0005). ADR-0007 supersedes the experimental pairing design. Preserve tested authentication, bind defaults and client compatibility.
+- **FreeRDP 3.35.0 is pinned** (ADR-0001/0005). ADR-0007 supersedes the experimental pairing design. Preserve tested authentication, bind defaults and client compatibility.
 - **Keyboard integration:** ADR-0008 supersedes ADR-0003. The in-process Karabiner basic-rule compatibility engine reads an existing profile without modifying it; no Karabiner or Hammerspoon runtime dependency is required.
 - **UI:** preserve the compact native status item and SwiftUI popover, accessibility, and almond-orange accent. Never display invented performance statistics.
 - **Clipboard:** preserve text and image fidelity (ADR-0004); never log clipboard contents or inject unsolicited paste actions.

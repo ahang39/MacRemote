@@ -38,7 +38,7 @@
 - **原生远控 Windows 与其他 Mac（连接）。** 内置独立进程客户端 `MacRemoteClient.app`（Metal + VideoToolbox `AVC444v2` 硬解），关闭或重启远程窗口完全不影响本机 `macremote-server` 持续运行。
 - **双端统一高/低带宽模式。** 被控端和控制端统一提供 **High Bandwidth**（高画质高流畅）与 **Low Bandwidth**（低流量流畅），支持在线实时切换。
 - **可控接管 `.rdp` 与 `rdp://`。** 菜单栏一键切换 MacRemote 为系统默认 RDP 打开方式（或一键还原 Windows App），对非白名单主机弹安全确认，禁止静默挂载本地磁盘。
-- **开箱即用。** 双架构（Apple Silicon / Intel）独立打包，内置隔离的 Server / Client 两套 FreeRDP 3.33.1 运行时，无需安装 Homebrew。
+- **开箱即用。** 双架构（Apple Silicon / Intel）独立打包，内置隔离的 Server / Client 两套 FreeRDP 3.35.0 运行时，无需安装 Homebrew。
 
 ## 下载安装
 
@@ -103,7 +103,7 @@
 
 | 能力 | 实现 |
 | --- | --- |
-| **原生 RDP 服务端** | Windows `mstsc`、FreeRDP 3.33.1 Shadow、TLS + macOS PAM 账号登录 |
+| **原生 RDP 服务端** | Windows `mstsc`、FreeRDP 3.35.0 Shadow、TLS + macOS PAM 账号登录 |
 | **原生 RDP 客户端** | 独立 `MacRemoteClient.app` 进程，Metal + VideoToolbox `AVC444v2`/`AVC420`、RDPEUDP + TCP 回退、TLS TOFU 证书校验 |
 | **Retina / HiDPI** | 服务端分离 RDP 输出与 Mac UI 缩放（100%–200% 共 8 档）；客户端支持 `disp` 动态分辨率、4K 安全封顶与 `HiDPI`/`1x` 切换 |
 | **独立偏好与配置** | 服务端按设备记住显示/音频/带宽设置；客户端设备列表与凭据存于本地 JSON + macOS 钥匙串 |
@@ -138,8 +138,8 @@ MacRemote 在服务端与客户端统一采用硬件加速的 **VideoToolbox H.2
 
 ## 技术架构
 
-- **共享此 Mac（服务端）：** `Windows mstsc → TLS/RDP → FreeRDP 3.33.1 Shadow → ScreenCaptureKit / VideoToolbox → 当前登录的 macOS 桌面`
-- **连接其他电脑（客户端）：** `MacRemoteClient.app (Metal / CoreAudio) → 干净上游 FreeRDP 3.33.1 Client → RDPEUDP / TLS → Windows 或 MacRemote 主机`
+- **共享此 Mac（服务端）：** `Windows mstsc → TLS/RDP → FreeRDP 3.35.0 Shadow → ScreenCaptureKit / VideoToolbox → 当前登录的 macOS 桌面`
+- **连接其他电脑（客户端）：** `MacRemoteClient.app (Metal / CoreAudio) → 干净上游 FreeRDP 3.35.0 Client → RDPEUDP / TLS → Windows 或 MacRemote 主机`
 
 服务端与客户端采用**双进程 + 双隔离 FreeRDP 构建树**打包（分别位于 `MacRemote.app/Contents/Frameworks/` 与 `Contents/Helpers/MacRemoteClient.app/Contents/Frameworks/`），客户端崩溃或退出绝不影响本机 RDP 共享服务。
 

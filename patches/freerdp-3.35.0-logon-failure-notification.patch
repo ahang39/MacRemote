@@ -1,8 +1,8 @@
 diff --git a/libfreerdp/core/info.c b/libfreerdp/core/info.c
-index 638cd53..7b4c2d1 100644
+index f0cc5a3..99715ac 100644
 --- a/libfreerdp/core/info.c
 +++ b/libfreerdp/core/info.c
-@@ -754,6 +754,7 @@ static BOOL rdp_read_info_packet(rdpRdp* rdp, wStream* s, UINT16 tpktlength)
+@@ -763,6 +763,7 @@ static BOOL rdp_read_info_packet(rdpRdp* rdp, wStream* s, UINT16 tpktlength)
  	settings->RemoteConsoleAudio = ((flags & INFO_REMOTECONSOLEAUDIO) != 0);
  	settings->CompressionEnabled = ((flags & INFO_COMPRESSION) != 0);
  	settings->LogonNotify = ((flags & INFO_LOGONNOTIFY) != 0);
@@ -10,7 +10,7 @@ index 638cd53..7b4c2d1 100644
  	settings->MouseHasWheel = ((flags & INFO_MOUSE_HAS_WHEEL) != 0);
  	settings->DisableCtrlAltDel = ((flags & INFO_DISABLECTRLALTDEL) != 0);
  	settings->ForceEncryptedCsPdu = ((flags & INFO_FORCE_ENCRYPTED_CS_PDU) != 0);
-@@ -1614,13 +1615,13 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
+@@ -1627,13 +1628,13 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
  	if (info->haveCookie)
  	{
  		FieldsPresent |= LOGON_EX_AUTORECONNECTCOOKIE;
@@ -26,7 +26,7 @@ index 638cd53..7b4c2d1 100644
  	}
  
  	if (!Stream_EnsureRemainingCapacity(s, Size))
-@@ -1645,7 +1646,7 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
+@@ -1658,7 +1659,7 @@ static BOOL rdp_write_logon_info_ex(wStream* s, const logon_info_ex* info)
  		Stream_Write_UINT32(s, info->ErrorNotificationData); /* ErrorNotificationData (4 bytes) */
  	}
  
@@ -36,10 +36,10 @@ index 638cd53..7b4c2d1 100644
  }
  
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 9f0b81b..d4c2a10 100644
+index 83c0146..e3523eb 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
-@@ -550,17 +550,21 @@ static int mac_shadow_pam_authenticate(WINPR_ATTR_UNUSED rdpShadowSubsystem* sub
+@@ -717,17 +717,21 @@ static int mac_shadow_pam_authenticate(WINPR_ATTR_UNUSED rdpShadowSubsystem* sub
  	}
  
  	/* checkpw takes the password as given (use_first_pass), it does not ask */
@@ -63,7 +63,7 @@ index 9f0b81b..d4c2a10 100644
  #endif
  
 diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
-index 32bb286..e69a111 100644
+index 5ce8e97..1ca53b4 100644
 --- a/server/shadow/shadow_client.c
 +++ b/server/shadow/shadow_client.c
 @@ -31,6 +31,7 @@
@@ -73,8 +73,8 @@ index 32bb286..e69a111 100644
 +#include <freerdp/session.h>
  #include <freerdp/utils/gfx.h>
  #include <freerdp/channels/drdynvc.h>
- 
-@@ -686,9 +687,36 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
+ #if defined(WITH_RDPEUDP_SERVER)
+@@ -763,9 +764,36 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
  			         "client authentication failure: %d (ClientInfo username=%s password=%s)",
  			         authStatus, Username && Username[0] ? "present" : "missing",
  			         Password && Password[0] ? "present" : "missing");

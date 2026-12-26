@@ -1,6 +1,8 @@
+diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
+index ffc4dcc..00c04b0 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
-@@ -36,6 +36,7 @@
+@@ -37,6 +37,7 @@
  #include <freerdp/log.h>
  
  #include <ApplicationServices/ApplicationServices.h>
@@ -8,7 +10,7 @@
  
  #ifdef WITH_PAM
  #include <security/pam_appl.h>
-@@ -136,6 +137,39 @@
+@@ -152,6 +153,39 @@ static CGEventFlags mac_shadow_modifier_flag(CGKeyCode keycode)
  	}
  }
  
@@ -48,7 +50,7 @@
  /* The active displays, with their monitor rectangles moved so that the
   * leftmost and topmost one start at 0 (the shadow surface cannot start
   * below 0); bounds are left in global display coordinates. */
-@@ -264,7 +298,20 @@
+@@ -280,7 +314,20 @@ static BOOL mac_shadow_input_keyboard_event(rdpShadowSubsystem* subsystem, rdpSh
  	const CGEventFlags modifier = mac_shadow_modifier_flag((CGKeyCode)keycode);
  	if (modifier)
  	{

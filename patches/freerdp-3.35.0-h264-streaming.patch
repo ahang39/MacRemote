@@ -1,8 +1,8 @@
 diff --git a/include/freerdp/codec/h264.h b/include/freerdp/codec/h264.h
-index 609e8b9..c5222e6 100644
+index 2057f90..9b844bb 100644
 --- a/include/freerdp/codec/h264.h
 +++ b/include/freerdp/codec/h264.h
-@@ -76,6 +76,13 @@ extern "C"
+@@ -83,6 +83,13 @@ extern "C"
  	WINPR_ATTR_NODISCARD
  	FREERDP_API UINT32 h264_context_get_option(H264_CONTEXT* h264, H264_CONTEXT_OPTION option);
  
@@ -13,14 +13,14 @@ index 609e8b9..c5222e6 100644
 +	                                BYTE** ppDstData, UINT32* pDstSize,
 +	                                RDPGFX_H264_METABLOCK* meta);
 +
- 	WINPR_ATTR_NODISCARD
- 	FREERDP_API INT32 avc420_compress(H264_CONTEXT* h264, const BYTE* pSrcData, DWORD SrcFormat,
- 	                                  UINT32 nSrcStep, UINT32 nSrcWidth, UINT32 nSrcHeight,
+ 	/** Compress an image region as AVC420.
+ 	 *
+ 	 *  @return \b <0 for an error, \b 0 when there is no output, \b 1 when output was
 diff --git a/libfreerdp/codec/h264.c b/libfreerdp/codec/h264.c
-index 00110b4..71b9e1b 100644
+index 4aceecb..850a619 100644
 --- a/libfreerdp/codec/h264.c
 +++ b/libfreerdp/codec/h264.c
-@@ -524,6 +524,41 @@ fail:
+@@ -1115,6 +1115,41 @@ fail:
  	return rc;
  }
  
@@ -50,7 +50,7 @@ index 00110b4..71b9e1b 100644
 +	}
 +
 +	const INT32 result =
-+	    h264->subsystem->Compress(h264, frame, h264->iStride, ppDstData, pDstSize);
++	    h264_subsystem_compress(h264, frame, h264->iStride, ppDstData, pDstSize);
 +	if (result < 0 || *pDstSize == 0)
 +	{
 +		free_h264_metablock(meta);
@@ -606,7 +606,7 @@ index 0000000..aef1c8a
 +
 +#endif
 diff --git a/libfreerdp/codec/h264_videotoolbox.m b/libfreerdp/codec/h264_videotoolbox.m
-index c5728d3..d884302 100644
+index 2907022..fef80da 100644
 --- a/libfreerdp/codec/h264_videotoolbox.m
 +++ b/libfreerdp/codec/h264_videotoolbox.m
 @@ -28,6 +28,7 @@
@@ -617,7 +617,7 @@ index c5728d3..d884302 100644
  
  typedef struct
  {
-@@ -633,6 +634,15 @@ static BOOL videotoolbox_encoder_append_nal(H264_CONTEXT_VT_ENCODER *enc, const
+@@ -632,6 +633,15 @@ static BOOL videotoolbox_encoder_append_nal(H264_CONTEXT_VT_ENCODER *enc, const
                                              size_t size)
  {
  	static const BYTE startCode[] = { 0x00, 0x00, 0x00, 0x01 };
@@ -633,7 +633,7 @@ index c5728d3..d884302 100644
  	return videotoolbox_encoder_append(enc, startCode, sizeof(startCode)) &&
  	       videotoolbox_encoder_append(enc, nal, size);
  }
-@@ -842,6 +852,35 @@ static BOOL videotoolbox_encoder_set_qp(H264_CONTEXT_VT_ENCODER *enc, UINT32 qp)
+@@ -841,6 +851,35 @@ static BOOL videotoolbox_encoder_set_qp(H264_CONTEXT_VT_ENCODER *enc, UINT32 qp)
  	                                      1.0f - (1.0f * (float)value / 51.0f), "Quality");
  }
  
@@ -669,18 +669,22 @@ index c5728d3..d884302 100644
  WINPR_ATTR_NODISCARD
  static BOOL videotoolbox_encoder_create(H264_CONTEXT *h264, H264_CONTEXT_VT_ENCODER *enc,
                                          UINT32 width, UINT32 height, UINT32 frameRate,
-@@ -898,7 +937,9 @@ static BOOL videotoolbox_encoder_create(H264_CONTEXT *h264, H264_CONTEXT_VT_ENCO
+@@ -898,9 +937,11 @@ static BOOL videotoolbox_encoder_create(H264_CONTEXT *h264, H264_CONTEXT_VT_ENCO
  	/* Baseline, as OpenH264 sends: every RDP client decodes it */
  	(void)videotoolbox_encoder_set(enc, kVTCompressionPropertyKey_ProfileLevel,
  	                               kVTProfileLevel_H264_Baseline_AutoLevel, "ProfileLevel");
+-	(void)videotoolbox_encoder_set(enc, kVTCompressionPropertyKey_MaxFrameDelayCount, 0,
+-	                               "MaxFrameDelayCount");
 -	(void)videotoolbox_encoder_set_int(enc, kVTCompressionPropertyKey_MaxKeyFrameInterval, 30,
++	(void)videotoolbox_encoder_set_int(enc, kVTCompressionPropertyKey_MaxFrameDelayCount, 0,
++	                                   "MaxFrameDelayCount");
 +	/* Lossless TCP transport: avoid periodic IDR spikes. A new session starts
 +	 * with a keyframe on connect, resize, or frame-rate mode switch. */
 +	(void)videotoolbox_encoder_set_int(enc, kVTCompressionPropertyKey_MaxKeyFrameInterval, 0,
  	                                   "MaxKeyFrameInterval");
  	(void)videotoolbox_encoder_set_int(enc, kVTCompressionPropertyKey_ExpectedFrameRate,
  	                                   (int32_t)frameRate, "ExpectedFrameRate");
-@@ -914,6 +955,7 @@ static BOOL videotoolbox_encoder_create(H264_CONTEXT *h264, H264_CONTEXT_VT_ENCO
+@@ -916,6 +957,7 @@ static BOOL videotoolbox_encoder_create(H264_CONTEXT *h264, H264_CONTEXT_VT_ENCO
  			if (!videotoolbox_encoder_set_int(enc, kVTCompressionPropertyKey_AverageBitRate,
  			                                  (int32_t)MIN(bitRate, INT32_MAX), "AverageBitRate"))
  				goto fail;
@@ -688,7 +692,7 @@ index c5728d3..d884302 100644
  			break;
  	}
  
-@@ -992,6 +1034,9 @@ static BOOL videotoolbox_encoder_update(H264_CONTEXT *h264, H264_CONTEXT_VT_ENCO
+@@ -993,6 +1035,9 @@ static BOOL videotoolbox_encoder_update(H264_CONTEXT *h264, H264_CONTEXT_VT_ENCO
  		if (!videotoolbox_encoder_set_int(enc, kVTCompressionPropertyKey_AverageBitRate,
  		                                  (int32_t)MIN(bitRate, INT32_MAX), "AverageBitRate"))
  			return videotoolbox_encoder_create(h264, enc, width, height, frameRate, bitRate);
@@ -699,10 +703,10 @@ index c5728d3..d884302 100644
  	}
  	if ((h264->RateControlMode == H264_RATECONTROL_CQP) && (enc->qp != h264->QP))
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index ec9e691..0878300 100644
+index 0edcdc9..83c0146 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
-@@ -52,8 +52,26 @@
+@@ -53,8 +53,26 @@
  
  #define TAG SERVER_TAG("shadow.mac")
  
@@ -731,7 +735,7 @@ index ec9e691..0878300 100644
  /* how often to look for the display again after the stream ended */
  #define MAC_SHADOW_RESTART_MS 1000
  /* how often to look at the displays: a reconfiguration callback only reaches a
-@@ -1348,6 +1366,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1601,6 +1619,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  		                mac->lostEvent, mac->clientEvent };
  	BOOL lost = FALSE;
  	BOOL captureRequested = FALSE;
@@ -739,7 +743,7 @@ index ec9e691..0878300 100644
  	UINT64 restart = 0;
  
  	while (1)
-@@ -1358,6 +1377,17 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1611,6 +1630,17 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  		DWORD timeout = clients ? MAC_SHADOW_CURSOR_MS : MAC_SHADOW_DISPLAYS_MS;
  		if (lost)
  			timeout = MIN(timeout, MAC_SHADOW_RESTART_MS);
@@ -757,7 +761,7 @@ index ec9e691..0878300 100644
  
  		const DWORD status = WaitForMultipleObjects(ARRAYSIZE(events), events, FALSE, timeout);
  		if ((status == WAIT_FAILED) || (WaitForSingleObject(mac->stopEvent, 0) == WAIT_OBJECT_0))
-@@ -1401,6 +1431,8 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1654,6 +1684,8 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  				if (mac->audioStream)
  					Stream_SetPosition(mac->audioStream, 0); /* no stale partial PCM on reconnect */
  				lost = FALSE;
@@ -766,7 +770,7 @@ index ec9e691..0878300 100644
  				(void)ResetEvent(mac->lostEvent);
  				WLog_INFO(TAG, "screen and audio capture stopped (no clients)");
  			}
-@@ -1440,7 +1472,18 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1693,7 +1725,18 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  		{
  			(void)ResetEvent(mac->frameEvent);
  			if (connected)
@@ -786,10 +790,10 @@ index ec9e691..0878300 100644
  	}
  
 diff --git a/server/shadow/Mac/mac_shadow.h b/server/shadow/Mac/mac_shadow.h
-index c9634e9..0f5b0a8 100644
+index 5982c1e..64cf72a 100644
 --- a/server/shadow/Mac/mac_shadow.h
 +++ b/server/shadow/Mac/mac_shadow.h
-@@ -78,6 +78,7 @@ struct mac_shadow_subsystem
+@@ -79,6 +79,7 @@ struct mac_shadow_subsystem
  	UINT64 scaledDiffTiles;
  	UINT64 scaledDiffFull;
  	UINT64 scaledDiffLastLog;
@@ -798,15 +802,17 @@ index c9634e9..0f5b0a8 100644
  	/* input state: mouse buttons down, modifiers down, the last click */
  	UINT32 buttonsDown;
 diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
-index f1f941e..2fd99ef 100644
+index 86af358..5ce8e97 100644
 --- a/server/shadow/shadow_client.c
 +++ b/server/shadow/shadow_client.c
-@@ -36,12 +36,66 @@
+@@ -37,14 +37,68 @@
+ #include <freerdp/server/udp.h>
+ #endif
  
 +#include <errno.h>
 +#include <stdlib.h>
  #include "shadow.h"
- #include "shadow_rfx_dirty.h"
+ #include "shadow_autodetect.h"
 +#include "shadow_startup_pacing.h"
  #include <freerdp/server/shadow_color_depth_compat.h>
  
@@ -868,7 +874,7 @@ index f1f941e..2fd99ef 100644
  typedef struct
  {
  	BOOL gfxOpened;
-@@ -881,8 +933,10 @@ static inline void shadow_client_common_frame_acknowledge(rdpShadowClient* clien
+@@ -964,8 +1018,10 @@ static inline void shadow_client_common_frame_acknowledge(rdpShadowClient* clien
  	 */
  	WINPR_ASSERT(client);
  	WINPR_ASSERT(client->encoder);
@@ -880,7 +886,7 @@ index f1f941e..2fd99ef 100644
  	client->encoder->everAcked = TRUE;
  }
  
-@@ -911,6 +965,9 @@ shadow_client_rdpgfx_frame_acknowledge(RdpgfxServerContext* context,
+@@ -994,6 +1050,9 @@ shadow_client_rdpgfx_frame_acknowledge(RdpgfxServerContext* context,
  	WINPR_ASSERT(frameAcknowledge);
  
  	client = (rdpShadowClient*)context->custom;
@@ -890,7 +896,7 @@ index f1f941e..2fd99ef 100644
  	shadow_client_common_frame_acknowledge(client, frameAcknowledge->frameId);
  
  	WINPR_ASSERT(client);
-@@ -1457,6 +1514,50 @@ static BOOL shadow_client_send_avc444(rdpShadowClient* client, const BYTE* pSrcD
+@@ -1748,6 +1807,50 @@ static BOOL shadow_client_send_avc444(rdpShadowClient* client, const BYTE* pSrcD
  	return TRUE;
  }
  
@@ -932,8 +938,8 @@ index f1f941e..2fd99ef 100644
 +{
 +	command->codecId = RDPGFX_CODECID_AVC420;
 +	command->extra = frame;
-+	UINT error = CHANNEL_RC_OK;
-+	IFCALLRET(client->rdpgfx->SurfaceFrameCommand, error, client->rdpgfx, command, start, end);
++	const UINT error =
++	    wrapRdpgfxSurfaceFrameCommand(client->encoder, client->rdpgfx, command, start, end);
 +	command->extra = nullptr;
 +	return error;
 +}
@@ -941,7 +947,7 @@ index f1f941e..2fd99ef 100644
  WINPR_ATTR_NODISCARD
  static BOOL shadow_client_send_avc420(rdpShadowClient* client, const BYTE* pSrcData,
                                        UINT32 nSrcStep, UINT32 SrcFormat, UINT16 nWidth,
-@@ -1473,6 +1574,7 @@ static BOOL shadow_client_send_avc420(rdpShadowClient* client, const BYTE* pSrcD
+@@ -1764,6 +1867,7 @@ static BOOL shadow_client_send_avc420(rdpShadowClient* client, const BYTE* pSrcD
  	INT32 rc = 0;
  	RDPGFX_AVC420_BITMAP_STREAM avc420 = WINPR_C_ARRAY_INIT;
  	RECTANGLE_16 regionRect;
@@ -949,7 +955,7 @@ index f1f941e..2fd99ef 100644
  
  	if (shadow_encoder_prepare(encoder, FREERDP_CODEC_AVC420) < 0)
  	{
-@@ -1480,6 +1582,9 @@ static BOOL shadow_client_send_avc420(rdpShadowClient* client, const BYTE* pSrcD
+@@ -1771,6 +1875,9 @@ static BOOL shadow_client_send_avc420(rdpShadowClient* client, const BYTE* pSrcD
  		return FALSE;
  	}
  
@@ -959,21 +965,33 @@ index f1f941e..2fd99ef 100644
  	WINPR_ASSERT(cmd->left <= UINT16_MAX);
  	WINPR_ASSERT(cmd->top <= UINT16_MAX);
  	WINPR_ASSERT(cmd->right <= UINT16_MAX);
-@@ -1496,22 +1601,54 @@ static BOOL shadow_client_send_avc420(rdpShadowClient* client, const BYTE* pSrcD
- 		return FALSE;
+@@ -1790,30 +1897,64 @@ static BOOL shadow_client_send_avc420(rdpShadowClient* client, const BYTE* pSrcD
+ 	if (rc == 2)
+ 	{
+ 		/* Rate control deferred this input. Put the damage back into the
+-		 * surface region: capture backends treat a non-empty region as pending
+-		 * work and publish another frame even when the desktop itself does not
+-		 * change again. The caller holds the surface lock while encoding. */
++		 * surface region so a later frame carries it. */
+ 		rdpShadowSurface* surface =
+ 		    client->inLobby ? client->server->lobby : client->server->surface;
++		free_h264_metablock(&avc420.meta);
+ 		if (surface &&
+ 		    !region16_union_rect(&(surface->invalidRegion), &(surface->invalidRegion), &regionRect))
+ 			return FALSE;
++		return TRUE;
  	}
- 
--	/* rc > 0 means new data */
--	if (rc > 0)
-+	/* Unchanged pictures do not produce an ACK; reclaim their frame id. */
+-	else if (rc > 0)
++
++	/* Unchanged pictures emit no frame (wrapRdpgfxSurfaceFrameCommand has not
++	 * allocated a frameId yet). */
 +	if (rc == 0)
  	{
 -		cmd->codecId = RDPGFX_CODECID_AVC420;
 -		cmd->extra = (void*)&avc420;
--		IFCALLRET(client->rdpgfx->SurfaceFrameCommand, error, client->rdpgfx, cmd, cmdstart,
--		          cmdend);
+-		error =
+-		    wrapRdpgfxSurfaceFrameCommand(client->encoder, client->rdpgfx, cmd, cmdstart, cmdend);
 -		cmd->extra = nullptr;
-+		encoder->frameId--;
 +		free_h264_metablock(&avc420.meta);
 +		return TRUE;
  	}
@@ -985,12 +1003,7 @@ index f1f941e..2fd99ef 100644
 +		avc420.meta.numRegionRects = 1;
 +	}
 +
-+	if (cmdstart->frameId <= 3)
-+		WLog_INFO(TAG, "MacRemote AVC420 frame=%" PRIu32 " bytes=%" PRIu32, cmdstart->frameId,
-+		          avc420.length);
-+
 +	const UINT64 now = GetTickCount64();
-+	shadow_rtt_record_send(&encoder->rtt, cmdstart->frameId, now);
 +	error = shadow_client_emit_avc420(client, cmd, cmdstart, cmdend, &avc420);
  	free_h264_metablock(&avc420.meta);
  
@@ -1000,6 +1013,11 @@ index f1f941e..2fd99ef 100644
  		WLog_ERR(TAG, "SurfaceFrameCommand failed with error %" PRIu32 "", error);
  		return FALSE;
  	}
++
++	shadow_rtt_record_send(&encoder->rtt, encoder->frameId, now);
++	if (encoder->frameId <= 3)
++		WLog_INFO(TAG, "MacRemote AVC420 frame=%" PRIu32 " bytes=%" PRIu32, encoder->frameId,
++		          avc420.length);
 +
 +	encoder->lastFrameSentTick = now;
 +	shadow_pacer_consume(&encoder->pacer, avc420.length, now);
@@ -1022,7 +1040,7 @@ index f1f941e..2fd99ef 100644
  	return TRUE;
  }
  
-@@ -2140,6 +2277,14 @@ static BOOL shadow_client_send_surface_bits(rdpShadowClient* client, BYTE* pSrcD
+@@ -2415,6 +2556,14 @@ static BOOL shadow_client_send_surface_bits(rdpShadowClient* client, BYTE* pSrcD
  		{
  			WLog_ERR(TAG, "Send surface bits(NSCodec) failed");
  		}
@@ -1037,7 +1055,7 @@ index f1f941e..2fd99ef 100644
  	}
  
  	return ret;
-@@ -2356,6 +2501,14 @@ static BOOL shadow_client_send_bitmap_update(rdpShadowClient* client, BYTE* pSrc
+@@ -2687,6 +2836,14 @@ static BOOL shadow_client_send_bitmap_update(rdpShadowClient* client, BYTE* pSrc
  	}
  
  out:
@@ -1049,18 +1067,13 @@ index f1f941e..2fd99ef 100644
 +		encoder->statsVideoFrames++;
 +		encoder->statsLogVideoFrames++;
 +	}
+ 	free(padded);
  	free(bitmapData);
  	return ret;
- }
-@@ -2801,48 +2954,115 @@ static int shadow_client_subsystem_process_message(rdpShadowClient* client, wMes
-  * one that stops reading for longer than TcpAckTimeout (9 s) is disconnected by TCP anyway. */
- #define SHADOW_GFX_ACK_STALL_MS 2000u
- 
--/* GFX flow control: TRUE when this round's frame must wait. The server sent every damaged frame
-- * however far the client was behind, and on a slow link the frames queued up in TCP for seconds:
-- * the client showed old pictures, the sound and the pointer came late. Like xrdp, at most
-- * maxInFlight frames go out without an acknowledgement; the damage of the rounds in between
-- * waits in the client's region and goes out in one frame when an acknowledgement comes. */
+@@ -3339,43 +3496,114 @@ static void shadow_client_sound_thread_stop(rdpShadowClient* client)
+  * the client showed old pictures, the sound and the pointer came late. Like xrdp, at most
+  * maxInFlight frames go out without an acknowledgement; the damage of the rounds in between
+  * waits in the client's region and goes out in one frame when an acknowledgement comes. */
 +static UINT32 shadow_client_inflight_limit(const rdpShadowClient* client,
 +                                           const ShadowStreamProfile* profile)
 +{
@@ -1165,17 +1178,16 @@ index f1f941e..2fd99ef 100644
 +
 +		RDPGFX_START_FRAME_PDU start = WINPR_C_ARRAY_INIT;
 +		RDPGFX_END_FRAME_PDU end = WINPR_C_ARRAY_INIT;
-+		start.frameId = end.frameId = shadow_encoder_create_frame_id(encoder);
 +		SYSTEMTIME tm = WINPR_C_ARRAY_INIT;
 +		GetSystemTime(&tm);
 +		start.timestamp = (UINT32)(tm.wHour << 22u | tm.wMinute << 16u | tm.wSecond << 10u |
 +		                           tm.wMilliseconds);
 +		const UINT64 now = GetTickCount64();
-+		shadow_rtt_record_send(&encoder->rtt, start.frameId, now);
 +		const UINT error = shadow_client_emit_avc420(client, &command, &start, &end, &frame);
 +		free_h264_metablock(&frame.meta);
 +		if (error != CHANNEL_RC_OK)
 +			return FALSE;
++		shadow_rtt_record_send(&encoder->rtt, encoder->frameId, now);
 +		shadow_pacer_consume(&encoder->pacer, frame.length, now);
 +		encoder->statsVideoBytes += frame.length;
 +		encoder->statsLogVideoBytes += frame.length;
@@ -1190,7 +1202,7 @@ index f1f941e..2fd99ef 100644
  static void shadow_client_gfx_stats(rdpShadowClient* client)
  {
  	WINPR_ASSERT(client);
-@@ -2850,16 +3070,74 @@ static void shadow_client_gfx_stats(rdpShadowClient* client)
+@@ -3383,16 +3611,74 @@ static void shadow_client_gfx_stats(rdpShadowClient* client)
  	WINPR_ASSERT(encoder);
  
  	const UINT64 now = GetTickCount64();
@@ -1273,15 +1285,16 @@ index f1f941e..2fd99ef 100644
 +	}
  }
  
- WINPR_ATTR_NODISCARD
-@@ -2981,8 +3259,31 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+ /* How often the output a client has not taken yet is written on: nothing signals that its socket
+@@ -3594,9 +3880,32 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  			events[nCount++] = gfxevent;
  #endif
  
 -		/* a frame that waits for an acknowledgement also goes out after a stall */
--		const DWORD timeout = client->encoder->gfxHeld ? 100 : INFINITE;
+-		DWORD timeout = MIN(client->encoder->gfxHeld ? 100 : INFINITE,
 +		/* Wake at exact pacing/refinement deadlines, or at 1 Hz for telemetry. */
-+		DWORD timeout = client->activated ? 1000u : INFINITE;
++		DWORD timeout = MIN(client->activated ? 1000u : INFINITE,
+ 		                    shadow_client_autodetect_timeout(client));
 +		if (client->encoder->avcDrainRemaining &&
 +		    (!client->activated || client->suppressOutput || !gfxstatus.gfxSurfaceCreated))
 +			client->encoder->avcDrainRemaining = 0;
@@ -1305,21 +1318,25 @@ index f1f941e..2fd99ef 100644
 +				timeout = MIN(timeout, rem);
 +			}
 +		}
- 		status = WaitForMultipleObjects(nCount, events, FALSE, timeout);
- 
- 		if (status == WAIT_FAILED)
-@@ -3021,26 +3322,33 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+ 		/* With a UDP tunnel on offer the channel manager is checked every second: it moves
+ 		 * the channels to the tunnel once it has waited long enough for the client's answers
+ 		 * to their creation, and nothing signals that moment. Use a deadline rather than
+@@ -3676,27 +3985,36 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  						break;
  					}
  				}
--				else if (shadow_client_gfx_must_wait(client, &gfxstatus))
+-				else if (shadow_client_output_blocked(client) ||
+-				         shadow_client_gfx_must_wait(client, &gfxstatus))
 +				else
  				{
 -					/* the client is behind: keep the damage for when it caught up */
 -					if (!shadow_client_no_surface_update(client, &gfxstatus))
 +					const UINT64 now = GetTickCount64();
-+					const UINT32 waitMs = shadow_client_gfx_wait_ms(client, &gfxstatus, now);
-+					if (waitMs > 0)
++					const BOOL blocked = shadow_client_output_blocked(client);
++					const UINT32 waitMs =
++					    blocked ? SHADOW_OUTPUT_DRAIN_INTERVAL_MS
++					            : shadow_client_gfx_wait_ms(client, &gfxstatus, now);
++					if (blocked || waitMs > 0)
  					{
 -						WLog_ERR(TAG, "Failed to handle surface update");
 -						break;
@@ -1357,17 +1374,17 @@ index f1f941e..2fd99ef 100644
  				}
  			}
  			else
-@@ -3139,17 +3447,55 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+@@ -3813,18 +4131,57 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  		}
  #endif
  
--		/* an acknowledgement (or a stall) let the waiting damage go: one frame of the surface as
--		 * it is now, not the frames that were skipped */
--		if (client->encoder->gfxHeld && client->activated && !client->suppressOutput &&
+-		/* an acknowledgement (or a stall), or the output that drained, let the waiting damage
++		/* an acknowledgement, FPS slot, pacer refill, or drained output let the waiting damage
+ 		 * go: one frame of the surface as it is now, not the frames that were skipped */
+ 		if (client->encoder->gfxHeld && client->activated && !client->suppressOutput &&
+-		    !shadow_client_output_blocked(client) &&
 -		    !shadow_client_gfx_must_wait(client, &gfxstatus))
-+		/* an acknowledgement, FPS slot, or pacer refill let the waiting damage go: one frame of the
-+		 * surface as it is now, not the frames that were skipped */
-+		if (client->encoder->gfxHeld && client->activated && !client->suppressOutput)
++		    !shadow_client_output_blocked(client))
  		{
 -			if (!shadow_client_send_surface_update(client, &gfxstatus))
 +			const UINT64 now = GetTickCount64();
@@ -1390,7 +1407,8 @@ index f1f941e..2fd99ef 100644
 +			}
 +		}
 +		if (client->encoder->avcDrainRemaining && !client->encoder->gfxHeld && client->activated &&
-+		    !client->suppressOutput && gfxstatus.gfxSurfaceCreated)
++		    !client->suppressOutput && gfxstatus.gfxSurfaceCreated &&
++		    !shadow_client_output_blocked(client))
 +		{
 +			const UINT64 now = GetTickCount64();
 +			if (now >= client->encoder->avcDrainDeadline)
@@ -1422,15 +1440,15 @@ index f1f941e..2fd99ef 100644
  		if (client->activated)
  			shadow_client_gfx_stats(client);
 diff --git a/server/shadow/shadow_encoder.c b/server/shadow/shadow_encoder.c
-index e9c9aa8..6a24498 100644
+index 9fd9091..f785dc8 100644
 --- a/server/shadow/shadow_encoder.c
 +++ b/server/shadow/shadow_encoder.c
-@@ -510,12 +510,18 @@ int shadow_encoder_reset(rdpShadowEncoder* encoder)
+@@ -624,12 +624,18 @@ int shadow_encoder_reset(rdpShadowEncoder* encoder)
  	if (status < 0)
  		return -1;
  
 -	encoder->fps = 16;
--	encoder->maxFps = 32;
+-	encoder->maxFps = encoder->server->maxFrameRate;
 +	encoder->fps = 30;
 +	encoder->maxFps = 60;
  	encoder->frameId = 0;
@@ -1446,19 +1464,19 @@ index e9c9aa8..6a24498 100644
  	encoder->frameAck = freerdp_settings_get_bool(settings, FreeRDP_SurfaceFrameMarkerEnabled);
  	return 1;
  }
-@@ -606,8 +612,8 @@ rdpShadowEncoder* shadow_encoder_new(rdpShadowClient* client)
+@@ -751,8 +757,8 @@ rdpShadowEncoder* shadow_encoder_new(rdpShadowClient* client)
  
  	encoder->client = client;
  	encoder->server = server;
 -	encoder->fps = 16;
--	encoder->maxFps = 32;
+-	encoder->maxFps = encoder->server->maxFrameRate;
 +	encoder->fps = 30;
 +	encoder->maxFps = 60;
  	encoder->lastAckTick = GetTickCount64();
  	{
  		/* like xrdp's XRDP_GFX_FRAMES_IN_FLIGHT; 0 turns the limit off */
 diff --git a/server/shadow/shadow_encoder.h b/server/shadow/shadow_encoder.h
-index c6f42b5..e2d70cb 100644
+index 5a587e1..d68dd29 100644
 --- a/server/shadow/shadow_encoder.h
 +++ b/server/shadow/shadow_encoder.h
 @@ -27,6 +27,8 @@
@@ -1470,7 +1488,7 @@ index c6f42b5..e2d70cb 100644
  /* GFX frames a client may have unacknowledged before it gets no new one, like xrdp's
   * XRDP_GFX_FRAMES_IN_FLIGHT=8; FREERDP_SHADOW_GFX_FRAMES_IN_FLIGHT overrides it */
  #define SHADOW_GFX_FRAMES_IN_FLIGHT 8
-@@ -70,11 +72,25 @@ struct rdp_shadow_encoder
+@@ -77,11 +79,25 @@ struct rdp_shadow_encoder
  	UINT32 maxInFlight;
  	UINT64 lastAckTick;
  	BOOL gfxHeld;
@@ -1521,7 +1539,7 @@ index 0000000..cdb0012
 +#endif
 diff --git a/server/shadow/shadow_stream_control.h b/server/shadow/shadow_stream_control.h
 new file mode 100644
-index 0000000..27d0a2c
+index 0000000..3737fa7
 --- /dev/null
 +++ b/server/shadow/shadow_stream_control.h
 @@ -0,0 +1,198 @@

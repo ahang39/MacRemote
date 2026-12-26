@@ -1,8 +1,8 @@
+diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
+index 75039f7..744626e 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
-@@ -956,10 +956,15 @@
- static void mac_shadow_cursor_send_position(macShadowSubsystem* mac, UINT64 now)
- {
+@@ -974,6 +974,11 @@ static void mac_shadow_cursor_send_position(macShadowSubsystem* mac, UINT64 now)
  	EnterCriticalSection(&mac->clientLock);
  	const UINT64 input = mac->pointerInput;
  	LeaveCriticalSection(&mac->clientLock);
@@ -14,11 +14,7 @@
  	if (now - input < MAC_SHADOW_CURSOR_QUIET_MS)
  		return;
  
- 	CGEventRef event = CGEventCreate(nullptr);
- 	if (!event)
-@@ -1411,10 +1416,11 @@
- 	{
- 		/* Every remote session has ended. Do not leak a held modifier into
+@@ -1830,6 +1835,7 @@ static void mac_shadow_client_disconnect(rdpShadowSubsystem* subsystem, rdpShado
  		 * a later mstsc connection, including with no Karabiner installed. */
  		mac->modifiers = 0;
  		mac->buttonsDown = 0;
@@ -26,5 +22,3 @@
  		if (mac->awake != kIOPMNullAssertionID)
  		{
  			(void)IOPMAssertionRelease(mac->awake);
- 			mac->awake = kIOPMNullAssertionID;
- 		}

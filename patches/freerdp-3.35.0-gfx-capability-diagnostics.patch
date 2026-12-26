@@ -1,9 +1,12 @@
+diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
+index a4a497e..9f954b1 100644
 --- a/server/shadow/shadow_client.c
 +++ b/server/shadow/shadow_client.c
-@@ -1008,6 +1008,16 @@
- #endif
- 	}
- 
+@@ -1043,6 +1043,17 @@ static UINT shadow_client_send_caps_confirm(RdpgfxServerContext* context, rdpSha
+ 	WLog_INFO(TAG, "selected GFX caps %s [0x%08" PRIx32 "] flags=%s",
+ 	          rdpgfx_caps_version_str(pdu->capsSet->version), pdu->capsSet->version,
+ 	          rdpgfx_caps_flags_str(pdu->capsSet->flags, buffer, sizeof(buffer)));
++	const rdpSettings* clientSettings = client->context.settings;
 +	WLog_INFO(TAG,
 +	          "MacRemote RDPGFX selected version=0x%08" PRIx32
 +	          " flags=0x%08" PRIx32 " codecs AVC420=%d AVC444=%d AVC444v2=%d size=%" PRIu32
@@ -14,20 +17,20 @@
 +	          freerdp_settings_get_bool(clientSettings, FreeRDP_GfxAVC444v2),
 +	          freerdp_settings_get_uint32(clientSettings, FreeRDP_DesktopWidth),
 +	          freerdp_settings_get_uint32(clientSettings, FreeRDP_DesktopHeight));
+ 
  	return rc;
  }
- 
-@@ -1404,6 +1414,13 @@
- 	/* rc > 0 means new data */
- 	if (rc > 0)
- 	{
-+		if ((cmdstart->frameId <= 3) || ((cmdstart->frameId % 300) == 0))
+@@ -1700,6 +1711,13 @@ static BOOL shadow_client_send_avc444(rdpShadowClient* client, const BYTE* pSrcD
+ 		error =
+ 		    wrapRdpgfxSurfaceFrameCommand(client->encoder, client->rdpgfx, cmd, cmdstart, cmdend);
+ 		cmd->extra = nullptr;
++		if ((encoder->frameId <= 3) || ((encoder->frameId % 300) == 0))
 +			WLog_INFO(TAG,
 +			          "MacRemote AVC444 frame=%" PRIu32 " codec=0x%04" PRIx16
 +			          " size=%" PRIu16 "x%" PRIu16 " stride=%" PRIu32
 +			          " op=%u main=%" PRIu32 " aux=%" PRIu32,
-+			          cmdstart->frameId, cmd->codecId, nWidth, nHeight, nSrcStep,
++			          encoder->frameId, cmd->codecId, nWidth, nHeight, nSrcStep,
 +			          avc444.LC, avc444.bitstream[0].length, avc444.bitstream[1].length);
- 		avc444.cbAvc420EncodedBitstream1 = rdpgfx_estimate_h264_avc420(&avc444.bitstream[0]);
- 		cmd->extra = (void*)&avc444;
- 		IFCALLRET(client->rdpgfx->SurfaceFrameCommand, error, client->rdpgfx, cmd, cmdstart,
+ 	}
+ 
+ 	free_h264_metablock(&avc444.bitstream[0].meta);

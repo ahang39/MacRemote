@@ -19,9 +19,9 @@ DOWNLOADS = BASE / "downloads"
 JOBS = os.environ.get("MACREMOTE_BUILD_JOBS", "4")
 MINIMUM = "14.0"
 PACKAGES = {
-    "openssl-3.5.9": (
-        "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
-        "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a",
+    "openssl-3.5.10": (
+        "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+        "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
     ),
     "opus-1.6.1": (
         "https://ftp.osuosl.org/pub/xiph/releases/opus/opus-1.6.1.tar.gz",
@@ -81,7 +81,7 @@ def cmake(name, extra):
 
 
 def openssl():
-    name = "openssl-3.5.9"
+    name = "openssl-3.5.10"
     stamp = BUILD / f".{name}-installed"
     if stamp.exists():
         return

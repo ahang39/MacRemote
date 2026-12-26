@@ -1,15 +1,16 @@
+diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
+index 7fdece8..6083232 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
-@@ -1407,10 +1407,17 @@
- 	WINPR_ASSERT(mac);
+@@ -1818,10 +1818,17 @@ static void mac_shadow_client_disconnect(rdpShadowSubsystem* subsystem, rdpShado
  
+ 	BOOL restore = FALSE;
  	EnterCriticalSection(&mac->clientLock);
 -	if ((mac->clients > 0) && (--mac->clients == 0) && (mac->awake != kIOPMNullAssertionID))
--	{
++	if ((mac->clients > 0) && (--mac->clients == 0))
+ 	{
 -		(void)IOPMAssertionRelease(mac->awake);
 -		mac->awake = kIOPMNullAssertionID;
-+	if ((mac->clients > 0) && (--mac->clients == 0))
-+	{
 +		/* Every remote session has ended. Do not leak a held modifier into
 +		 * a later mstsc connection, including with no Karabiner installed. */
 +		mac->modifiers = 0;
@@ -20,5 +21,5 @@
 +			mac->awake = kIOPMNullAssertionID;
 +		}
  	}
- 	LeaveCriticalSection(&mac->clientLock);
- }
+ 	if (mac->resize)
+ 	{

@@ -1,5 +1,5 @@
 diff --git a/server/shadow/Mac/mac_capture.m b/server/shadow/Mac/mac_capture.m
-index d46edaa..24f625f 100644
+index d46edaa..07a3e65 100644
 --- a/server/shadow/Mac/mac_capture.m
 +++ b/server/shadow/Mac/mac_capture.m
 @@ -19,6 +19,8 @@
@@ -71,7 +71,7 @@ index d46edaa..24f625f 100644
  		                                     configuration:streamConfig
  		                                          delegate:capture->output];
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 1f9e24b..10877a2 100644
+index 744626e..2798d93 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -18,6 +18,11 @@
@@ -86,7 +86,7 @@ index 1f9e24b..10877a2 100644
  #include <pwd.h>
  #include <unistd.h>
  
-@@ -178,6 +183,47 @@ static CGEventFlags mac_shadow_modifier_sides(CGEventFlags modifier)
+@@ -189,6 +194,47 @@ static CGEventFlags mac_shadow_modifier_sides(CGEventFlags modifier)
  /* The active displays, with their monitor rectangles moved so that the
   * leftmost and topmost one start at 0 (the shadow surface cannot start
   * below 0); bounds are left in global display coordinates. */
@@ -134,7 +134,7 @@ index 1f9e24b..10877a2 100644
  static UINT32 mac_shadow_list_displays(MONITOR_DEF* monitors, CGDirectDisplayID* ids,
                                         CGRect* bounds, UINT32 maxMonitors)
  {
-@@ -220,7 +266,14 @@ static UINT32 mac_shadow_list_displays(MONITOR_DEF* monitors, CGDirectDisplayID*
+@@ -231,7 +277,14 @@ static UINT32 mac_shadow_list_displays(MONITOR_DEF* monitors, CGDirectDisplayID*
  
  static UINT32 mac_shadow_enum_monitors(MONITOR_DEF* monitors, UINT32 maxMonitors)
  {
@@ -150,7 +150,7 @@ index 1f9e24b..10877a2 100644
  }
  
  /* Called by the MacRemote executable after shadow_server_init.
-@@ -368,11 +421,26 @@ static BOOL mac_shadow_input_unicode_keyboard_event(rdpShadowSubsystem* subsyste
+@@ -379,11 +432,26 @@ static BOOL mac_shadow_input_unicode_keyboard_event(rdpShadowSubsystem* subsyste
  
  static CGPoint mac_shadow_point(const macShadowSubsystem* mac, UINT16 x, UINT16 y)
  {
@@ -181,7 +181,7 @@ index 1f9e24b..10877a2 100644
  }
  
  static BOOL mac_shadow_mouse_event(macShadowSubsystem* mac, CGEventType type, CGPoint point,
-@@ -1003,11 +1071,14 @@ static void mac_shadow_cursor_send_position(macShadowSubsystem* mac, UINT64 now)
+@@ -988,11 +1056,14 @@ static void mac_shadow_cursor_send_position(macShadowSubsystem* mac, UINT64 now)
  	const CGPoint where = CGEventGetLocation(event);
  	CFRelease(event);
  
@@ -201,7 +201,7 @@ index 1f9e24b..10877a2 100644
  	const UINT32 xPos = (UINT32)MIN(MAX(x, 0.0), (CGFloat)mac->width - 1.0);
  	const UINT32 yPos = (UINT32)MIN(MAX(y, 0.0), (CGFloat)mac->height - 1.0);
  	if ((xPos == mac->common.pointerX) && (yPos == mac->common.pointerY))
-@@ -1141,6 +1212,8 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -1363,6 +1434,8 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  	const UINT32 count = mac_shadow_list_displays(monitors, ids, bounds, MAC_SHADOW_MAX_DISPLAYS);
  	if (count == 0)
  		return;
@@ -210,7 +210,7 @@ index 1f9e24b..10877a2 100644
  
  	UINT32 selected = 0;
  	for (UINT32 x = 0; x < count; x++)
-@@ -1148,9 +1221,13 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -1370,9 +1443,13 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  		if (ids[x] == mac->display)
  			selected = x; /* the same display if it is still there */
  	}
@@ -227,7 +227,7 @@ index 1f9e24b..10877a2 100644
  
  	WLog_INFO(TAG,
  	          "the displays changed: sharing display %" PRIu32 " (%" PRIu32 " of %" PRIu32
-@@ -1182,7 +1259,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -1404,7 +1481,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  	LeaveCriticalSection(&mac->frameLock);
  	mac->sizeWarned = FALSE;
  
@@ -236,7 +236,7 @@ index 1f9e24b..10877a2 100644
  		WLog_ERR(TAG, "the surface could not take the new size");
  
  	/* tried again every second if this fails */
-@@ -1199,9 +1276,14 @@ static void mac_shadow_check_displays(macShadowSubsystem* mac, UINT64 now, BOOL*
+@@ -1421,9 +1498,14 @@ static void mac_shadow_check_displays(macShadowSubsystem* mac, UINT64 now, BOOL*
  	mac->displaysChecked = now;
  
  	uint32_t count = 0;
@@ -254,7 +254,7 @@ index 1f9e24b..10877a2 100644
  		return;
  
  	mac_shadow_displays_changed(mac, lost);
-@@ -1311,13 +1393,12 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
+@@ -1564,13 +1646,12 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
  	if (subsystem->selectedMonitor >= count)
  		subsystem->selectedMonitor = 0;
  
@@ -277,7 +277,7 @@ new file mode 100644
 index 0000000..07fa3b3
 --- /dev/null
 +++ b/server/shadow/Mac/macremote_capture_logical.h
-@@ -0,0 +0,39 @@
+@@ -0,0 +1,39 @@
 +#ifndef MACREMOTE_CAPTURE_LOGICAL_H
 +#define MACREMOTE_CAPTURE_LOGICAL_H
 +
@@ -322,7 +322,7 @@ new file mode 100644
 index 0000000..948c9b5
 --- /dev/null
 +++ b/server/shadow/Mac/macremote_surface_geometry.h
-@@ -0,0 +0,66 @@
+@@ -0,0 +1,66 @@
 +#ifndef MACREMOTE_SURFACE_GEOMETRY_H
 +#define MACREMOTE_SURFACE_GEOMETRY_H
 +

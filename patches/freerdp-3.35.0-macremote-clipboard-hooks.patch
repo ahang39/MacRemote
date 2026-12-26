@@ -1,0 +1,85 @@
+diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
+index 6083232..75039f7 100644
+--- a/server/shadow/Mac/mac_shadow.c
++++ b/server/shadow/Mac/mac_shadow.c
+@@ -1630,16 +1630,22 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
+ 	if (!mac->capture)
+ 		return -1;
+ 
+-	/* without it the rest works: the clients simply get no clipboard channel */
+-	mac->clipboard = mac_clipboard_new(subsystem->server);
+-	if (mac->clipboard)
++	/* When MacRemote registers its own clipboard hooks (with file transfer),
++	 * skip the upstream pasteboard watcher to avoid duplicate NSPasteboard polling. */
++	extern BOOL shadow_channels_has_clipboard_hooks(void);
++	if (!shadow_channels_has_clipboard_hooks())
+ 	{
+-		subsystem->ClipboardOffer = mac_shadow_clipboard_offer;
+-		subsystem->ClipboardRead = mac_shadow_clipboard_read;
+-		subsystem->ClipboardProvide = mac_shadow_clipboard_provide;
++		/* without it the rest works: the clients simply get no clipboard channel */
++		mac->clipboard = mac_clipboard_new(subsystem->server);
++		if (mac->clipboard)
++		{
++			subsystem->ClipboardOffer = mac_shadow_clipboard_offer;
++			subsystem->ClipboardRead = mac_shadow_clipboard_read;
++			subsystem->ClipboardProvide = mac_shadow_clipboard_provide;
++		}
++		else
++			WLog_WARN(TAG, "clipboard: cannot watch the pasteboard: no clipboard");
+ 	}
+-	else
+-		WLog_WARN(TAG, "clipboard: cannot watch the pasteboard: no clipboard");
+ 
+ 	return 1;
+ }
+diff --git a/server/shadow/shadow_channels.c b/server/shadow/shadow_channels.c
+index be03dd1..29f4d95 100644
+--- a/server/shadow/shadow_channels.c
++++ b/server/shadow/shadow_channels.c
+@@ -25,6 +25,23 @@
+ #include "shadow_channels.h"
+ #include "shadow_cliprdr.h"
+ 
++/* Optional MacRemote app callbacks; keep the upstream RDP channel manager
++ * independent of Objective-C pasteboard implementation. */
++static UINT (*macremote_clipboard_connect)(rdpShadowClient*) = nullptr;
++static void (*macremote_clipboard_disconnect)(rdpShadowClient*) = nullptr;
++
++FREERDP_API void shadow_channels_set_clipboard_hooks(UINT (*on_connect)(rdpShadowClient*),
++                                                     void (*on_disconnect)(rdpShadowClient*))
++{
++	macremote_clipboard_connect = on_connect;
++	macremote_clipboard_disconnect = on_disconnect;
++}
++
++FREERDP_API BOOL shadow_channels_has_clipboard_hooks(void)
++{
++	return (macremote_clipboard_connect != nullptr) ? TRUE : FALSE;
++}
++
+ UINT shadow_client_channels_post_connect(rdpShadowClient* client)
+ {
+ 	if (WTSVirtualChannelManagerIsChannelJoined(client->vcm, ENCOMSP_SVC_CHANNEL_NAME))
+@@ -50,7 +67,11 @@ UINT shadow_client_channels_post_connect(rdpShadowClient* client)
+ 
+ 	if (WTSVirtualChannelManagerIsChannelJoined(client->vcm, CLIPRDR_SVC_CHANNEL_NAME))
+ 	{
+-		if (shadow_client_cliprdr_init(client) < 0)
++		if (macremote_clipboard_connect)
++		{
++			(void)macremote_clipboard_connect(client);
++		}
++		else if (shadow_client_cliprdr_init(client) < 0)
+ 			return ERROR_NOT_READY;
+ 	}
+ 
+@@ -65,6 +86,8 @@ UINT shadow_client_channels_post_connect(rdpShadowClient* client)
+ 
+ void shadow_client_channels_free(rdpShadowClient* client)
+ {
++	if (macremote_clipboard_disconnect)
++		macremote_clipboard_disconnect(client);
+ 	shadow_client_disp_uninit(client);
+ 	shadow_client_rdpgfx_uninit(client);
+ 	shadow_client_cliprdr_uninit(client);
