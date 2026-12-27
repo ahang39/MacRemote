@@ -61,13 +61,33 @@ needed.
 | src/input/mac_clipboard.m | CLIPRDR sessions, advertised snapshots and one in-flight format request per client |
 | src/input/clipboard_formats.m | UTF-16/CRLF text and PNG/DIB codec boundary |
 | src/graphics/rdp_graphics.c | Standard 32-bit RDPGFX + H.264/AVC420 session configuration |
-| patches/freerdp-3.33.1-h264-streaming.patch | Low-latency SPS VUI rewrite, VideoToolbox DataRateLimits, byte pacer, FPS gate and ACK RTT telemetry |
-| patches/freerdp-3.33.1-shadow-output-geometry.patch | Version-controlled FreeRDP 3.33.1 display geometry integration |
+| patches/freerdp-3.35.0-h264-streaming.patch | Low-latency SPS VUI rewrite, VideoToolbox DataRateLimits, byte pacer, FPS gate and ACK RTT telemetry |
+| patches/freerdp-3.35.0-ack-pacing.patch | Idle refinement batches and separate telemetry and diagnostic in-flight peaks |
+| patches/freerdp-3.35.0-shadow-output-geometry.patch | Version-controlled FreeRDP 3.35.0 display geometry integration |
 
 The fixed RDP surface is selected at server startup. CoreGraphics logical
 desktop changes rebuild capture without live RDP surface resizing. The common
 surface viewport maps video, pointer input and cursor feedback, including
 letterbox/pillarbox offsets.
+
+### Live streaming preferences
+
+Profile changes and connection transitions publish a separate lookup table of
+per-connection profiles and a cached capture FPS limit. Per-frame lookups do
+not take the preferences lock or scan connected clients. The 1 Hz telemetry
+observer hands a detached snapshot to a serial writer. While a write runs,
+only the latest pending sample is retained. Primary changes drain old writes
+before removing the session file, and profile changes publish synchronously.
+
+Frame ACK time includes client processing. P50 and P95 are diagnostic
+measurements. The selected profile sets bitrate, FPS and in-flight limits.
+The byte pacer and startup ACK limits remain independent.
+
+Idle refinement reserves one in-flight slot for new damage and splits larger
+batches to fit. Paced streams account for one picture at a time. When there
+is no slot, channel activity or the regular telemetry wake rechecks capacity
+without a dedicated polling timer. The one-second in-flight peak is tracked
+separately from the five-second diagnostic peak.
 
 ### Remote volume
 
@@ -87,16 +107,26 @@ that will be restored on unmute.
 
 The server watches the configuration directory for atomic replacements and
 applies effective audio and bandwidth settings live. ScreenCaptureKit supplies
-48 kHz stereo PCM. The audio module ramps gain over 5 ms and encodes one 20 ms
-CBR Opus packet at **128 kbps** (320 B, High mode) or **48 kbps** (120 B, Low
-mode), suppressing packets after 200 ms of silence. Shadow queues the encoded
-packets and `rdpsnd` sends them as Wave2 PDUs. Clients must negotiate Opus and
-support Wave2 to receive audio. See [ADR-0012](adr/0012-bandwidth-profiles-and-low-latency-h264.md)
+48 kHz stereo PCM. The audio module ramps gain over 5 ms, queues shared 20 ms
+PCM blocks and suppresses packets after 200 ms of silence. Each listener's
+sound thread selects a negotiated format. High prefers 16-bit PCM. Low prefers
+48 kbps Opus or AAC-MS on Wave2 clients, with PCM as a fallback.
+
+Shadow skips new sample broadcasts to a listener with eight or more queued
+sound messages. Other listeners and control messages continue independently.
+The sender detects skipped blocks by sequence number and resets that listener's
+codec after a gap. It checks block age before encoding and again before submission.
+At 100 ms or older, it skips that listener's block and resets codec state on
+the next fresh block. This trades brief gaps for less catch-up playback after
+stalls. These limits do not cover downstream buffering. A mode change
+invalidates queued blocks and partial capture input together.
+See [ADR-0012](adr/0012-bandwidth-profiles-and-low-latency-h264.md)
 for the unified High/Low streaming architecture and low-latency SPS VUI rewrite.
 
-Mute and 0% stop submitting audio payloads to `rdpsnd` as soon as the new
-setting takes effect. The send boundary discards queued packets from earlier
-mute states. On resume the module resets the encoder and starts at a new PCM
+Each audio send rechecks volume and generation after encoding and releases
+the settings lock before calling FreeRDP. Mute and 0% invalidate queued
+packets. A submission per listener that already passed the final check can
+still proceed while mute takes effect. On resume the module resets the encoder and starts at a new PCM
 frame with a brief fade-in. Data already handed off to FreeRDP or the network
 can drain, and RDP channel control messages can still be exchanged.
 
@@ -121,7 +151,55 @@ Not all counters will be available under every candidate protocol stack. UI must
 
 Input events and key-release handling must not be stalled by long video encoding queues. Bounded queues and cancellation are required.
 
+### Mac client frame delivery
+
+The graphics channel counts encoded surface command bytes by codec before
+forwarding each command to GDI. The HUD drains those atomic counters once
+per successful sample, dividing by actual elapsed time. Its codec label
+follows the largest payload in the last nonempty interval. The connection
+worker samples UDP readiness so the HUD avoids the FreeRDP tunnel lock.
+Each timer tick publishes at most one changed telemetry snapshot to SwiftUI.
+
+AppKit records the latest requested desktop size and wakes the connection
+worker. The worker sends the monitor layout outside the session lock.
+A successful request call means the size was accepted locally. The peer
+may decline dynamic resolution or lack the display control channel.
+
+When AppKit reports full occlusion the client suspends local frame notifications.
+After 500 ms of continuous occlusion the connection worker asks a peer that
+negotiated RDP Suppress Output to pause display updates. Restoring the window
+wakes the worker and requests output for the current desktop rectangle. GDI
+continues accepting in-flight updates, including from peers that ignore the
+request. Audio and clipboard channels stay connected. Reconnects preserve
+window visibility and reset the peer's suppression state.
+
+The Metal view tries to acquire the staging lock without waiting for a paint
+or resize. On contention it preserves pending damage and schedules one retry,
+backing off from 1 to 8 ms. New frame notifications can trigger an earlier
+draw. A successful read or an idle buffer cancels the fallback. Telemetry
+uses a separate nonblocking snapshot and skips busy samples.
+
+A single staging allocation stays locked during the synchronous Metal
+texture upload. The producer can wait for that copy. A failed presentation
+gets at most five automatic retries before waiting for fresh damage or a
+window redraw. Window restoration resets the retry budget.
+
 ### Native input and Karabiner
+
+The Mac client enqueues keyboard, mouse and wheel events on the UI thread.
+The connection worker wakes on a manual-reset event and checks inbound traffic
+after at most 32 queued events. A nonempty queue keeps the wake event
+signaled. Input writes run
+outside the session mutex. Adjacent absolute hover updates replace one another.
+Adjacent wheel fractions at the same point can share one packet up to 120
+units on a single axis in one direction. No timer delays the first movement.
+Drag and pointer-lock movements retain their order. A pointer-lock recenter
+and its target occupy a single queue entry. If admission fails, the anchor
+keeps its previous coordinates for the next click. Fractional deltas accumulate
+until the rounded position changes. The 256-entry queue reserves
+32 slots for key and button transitions. If even that reserve runs out, the last
+slot releases held input. Connection changes discard queued events. Enqueue
+success does not confirm delivery to the peer.
 
 Keep RDP **physical scancodes** separate from **Unicode text input**. Normalize modifiers/key transitions once, then select a verified macOS backend. ADR-0008 selects an in-process Karabiner basic-rule filter over native FreeRDP CGEvents, preserving original Quartz behavior when the configuration is absent. This is current-rule compatibility, not HID injection or Karabiner engine reuse. Do not install a separate key remapper, alter Karabiner configuration, or silently enable CGEventTap fallback. See [ADR-0003](adr/0003-native-input-karabiner.md).
 

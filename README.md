@@ -72,7 +72,7 @@ These packages use a **fixed self-signed release certificate (`Ahang Open Source
 - **Hardware-accelerated Metal + VideoToolbox pipeline:** Negotiates RDPGFX `AVC444v2` / `AVC420` with RDPEUDP multitransport, CoreAudio `rdpsnd` playback, bidirectional text/image/file clipboard, and `disp` dynamic resolution.
 - **4K-safe HiDPI & ultrawide scaling:** Automatically remembers your window size, caps High Bandwidth sessions cleanly within `3840 × 2160` (preserving aspect ratio and proportionally scaling Windows DPI so ultrawide 2x displays stay inside H.264 hardware encoder limits), and lets you toggle `HiDPI` / `1x` live.
 - **Resilient reconnect:** Automatically reconnects on transient transport drops (with smart UDP→TCP fallback if a network/TUN drops UDP), keeps the last rendered frame visible while reconnecting, and provides a one-click **Reconnect** action if a remote host reboots.
-- **Auto-hiding HUD & live telemetry:** Hides cleanly 2.5 s after connecting to a subtle top-edge grabber notch; hover the top edge to reveal, press **`⌃⌥H`** to pin/unpin the toolbar, or press **`⌃⌥I`** to toggle the unobtrusive top-right performance badge (`FPS · Bandwidth · Latency · UDP/TCP`).
+- **Auto-hiding HUD & live telemetry.** Hover at the top edge to reveal the toolbar after it hides at 2.5 seconds. Press **`⌃⌥H`** to pin it or **`⌃⌥I`** to toggle the performance badge. FPS counts new remote updates shown in the last second. Metal P95 measures local time from frame staging to presentation, excluding network delay. Expand the badge to compare incoming GDI updates with displayed FPS.
 - **Windows account presets & Keychain storage:** Pick **Microsoft** (auto-sets `MicrosoftAccount` domain), **Local / Mac**, or **Domain**; passwords and TOFU TLS certificate fingerprints are stored in macOS Keychain.
 - **Controlled web & `.rdp` handoff:** Optional **Default RDP app** switch takes over `.rdp` files and `rdp://` URIs (never registering `ms-rd://` or `ms-avd://`), and displays a security confirmation card for untrusted hosts while blocking silent drive redirection.
 
@@ -130,11 +130,11 @@ MacRemote uses hardware-accelerated **VideoToolbox H.264** on both ends with uni
 | Side & Mode | Video | Audio | Flow / Resolution Control |
 | --- | --- | --- | --- |
 | **Server · High Bandwidth** *(default)* | Up to **60 fps** · **100 Mbps** ceiling (no `DataRateLimits`) | **Lossless 48 kHz 16-bit PCM** (192 KB/s) | 8 frames in flight, uncapped pacer |
-| **Server · Low Bandwidth** | Up to **15 fps** · **1.05 Mbps** avg (`DataRateLimits` 1.2×/1 s) | **48 kbps Opus** (6 KB/s) / **64 kbps AAC-LC** (8 KB/s) | **155 KB/s** token-bucket video pacer, 3 frames in flight |
+| **Server · Low Bandwidth** | Up to **30 fps** · **3.5 Mbps** encoder target | **48 kbps Opus** (6 KB/s) / **64 kbps AAC-LC** (8 KB/s) | **165 KB/s** video pacer with a 1.2 MB burst budget, up to 4 frames in flight |
 | **Client · High Bandwidth** *(default)* | `AVC444v2` + `AVC420` · VideoToolbox hardware decode | Low-latency CoreAudio (`15 ms` buffer) | RDPEUDP + TCP fallback, HiDPI up to `3840 × 2160` |
 | **Client · Low Bandwidth** | `AVC420` · broadband-low visual tuning | CoreAudio (`35 ms` buffer) | RDPEUDP + TCP fallback, `1920 × 1080` cap |
 
-Clients negotiating `<32-bit` color automatically fall back to legacy RDP `BitmapUpdate`. See [ADR-0012](docs/adr/0012-bandwidth-profiles-and-low-latency-h264.md) and the [local hardware VideoToolbox benchmark](docs/qa/2026-11-21-bandwidth-profiles-refactor.md).
+ACK latency is reported for diagnostics. The selected bandwidth profile sets the bitrate and frame rate limits. Video pacing excludes audio and protocol overhead. Clients negotiating `<32-bit` color automatically fall back to legacy RDP `BitmapUpdate`. See [streaming architecture](docs/ARCHITECTURE.md#live-streaming-preferences).
 
 ## Under the hood
 

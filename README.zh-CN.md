@@ -72,7 +72,7 @@
 - **Metal + VideoToolbox 硬件管线：** 支持 `RDPGFX` `AVC444v2` / `AVC420` 硬解、RDPEUDP 多传输加速、CoreAudio 低延迟音频、双向文本/图片/文件剪贴板，以及 `disp` 窗口动态分辨率。
 - **4K 安全上限 HiDPI 与超宽屏适配：** 首次按主屏比例开窗并记住窗口尺寸；高带宽模式自动将超宽 2x 分辨率等比封顶在 `3840 × 2160` 以内并折算 Windows DPI（兼顾清晰度与 H.264 编码器宽度上限），顶部支持一键切换 `HiDPI` / `1x`。
 - **断线自动重连与 UDP→TCP 回退：** 会话中途遇网络或 UDP 隧道抖动时保留最后一帧画面并自动重连；若 UDP 短时间内断流则自动回退纯 TCP 保持稳定，彻底中断时支持原地点击 **Reconnect**。
-- **自动隐藏悬浮栏与实时性能监控：** 连上 2.5 秒后自动收起为顶部微光拉手，鼠标触顶唤出；支持 **`⌃⌥H`** 钉住/取消钉住顶部栏、**`⌃⌥I`** 开关右上角极简性能角标（实时显示 `FPS · 码率 · 延迟 · UDP/TCP · 编解码`）。
+- **自动隐藏悬浮栏与实时性能监控**。连接 2.5 秒后悬浮栏自动收起，鼠标触顶可唤出。按 **`⌃⌥H`** 固定悬浮栏，按 **`⌃⌥I`** 开关性能角标。FPS 统计最近一秒实际上屏的远程画面更新，Metal P95 表示客户端从写入帧缓冲区到上屏的第 95 百分位耗时，不含网络延迟。展开角标可对照 GDI 提交帧率与实际上屏帧率。
 - **Windows 账号预设与钥匙串存储：** 内置 **Microsoft**（自动补 `MicrosoftAccount` 域并提示使用账号密码而非 PIN）、**Local / Mac** 与 **Domain** 三档预设；密码与 TLS 证书信任指纹存于 macOS 钥匙串。
 - **安全可控的网页唤起接管：** `Default RDP app` 开关可按需接管 `.rdp` 文件与 `rdp://` 链接（不抢注 `ms-rd://` / `ms-avd://`），非白名单主机必须经确认卡片放行且禁止静默重定向本地磁盘。
 
@@ -130,11 +130,11 @@ MacRemote 在服务端与客户端统一采用硬件加速的 **VideoToolbox H.2
 | 端与模式 | 视频流 | 远程音频 | 流控 / 分辨率策略 |
 | --- | --- | --- | --- |
 | **服务端 · High Bandwidth**（默认） | 最高 **60 fps** · **100 Mbps** 上限（不设 `DataRateLimits`） | **48 kHz / 16-bit 无损 PCM**（192 KB/s） | 最多 8 帧在途，不限速 |
-| **服务端 · Low Bandwidth** | 最高 **15 fps** · **1.05 Mbps** 平均码率（1 秒峰值限速 1.2×） | **48 kbps Opus**（6 KB/s）/ **64 kbps AAC-LC**（8 KB/s） | **155 KB/s** 服务端令牌桶限流，最多 3 帧在途 |
+| **服务端 · Low Bandwidth** | 最高 **30 fps** · **3.5 Mbps** 编码目标码率 | **48 kbps Opus**（6 KB/s）/ **64 kbps AAC-LC**（8 KB/s） | 视频令牌桶补充速率 **165 KB/s**，突发额度 1.2 MB，最多 4 帧在途 |
 | **客户端 · High Bandwidth**（默认） | `AVC444v2` + `AVC420` · VideoToolbox 硬件解码 | 低延迟 CoreAudio（`15 ms` 缓冲） | RDPEUDP + TCP 回退，HiDPI 最高 `3840 × 2160` |
 | **客户端 · Low Bandwidth** | `AVC420` · 低带宽视觉优化 | CoreAudio（`35 ms` 缓冲） | RDPEUDP + TCP 回退，分辨率封顶 `1920 × 1080` |
 
-协商 `<32` 位色的客户端会自动退回经典 `BitmapUpdate` 兼容路径。详见 [ADR-0012](docs/adr/0012-bandwidth-profiles-and-low-latency-h264.md) 与 [本机硬件 VideoToolbox 基准实测](docs/qa/2026-11-21-bandwidth-profiles-refactor.md)。
+帧确认耗时用于诊断。码率和帧率上限由所选带宽档位决定。视频限速不包含音频和协议开销。协商 `<32` 位色的客户端会自动退回经典 `BitmapUpdate` 兼容路径。详见[流控架构](docs/ARCHITECTURE.md#live-streaming-preferences)。
 
 ## 技术架构
 

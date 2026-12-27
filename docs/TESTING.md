@@ -17,9 +17,10 @@ Status: **M1/M2 measurements available; native Windows MSTSC TLS/PAM login and c
 | Connection | New connection, reconnect, wrong credentials, unauthorized session |
 | mstsc compatibility | TLS+PAM Mac account login, display reconnect, clipboard/channel capability negotiation |
 | Display | First RDP connection preserves current mode, user-selected HiDPI mode is recorded per machine, correct logical/backing sizes, mouse coordinates, reconnect, UU/local coexistence, sleep/wake (ADR-0009) |
-| Graphics & bandwidth | On the same `mstsc` client, connect with 16-bit then 32-bit color (auto legacy BitmapUpdate vs H.264/AVC420). Switch live between **High · LAN** (60 fps / 100 Mbps / 128 kbps Opus, no `DataRateLimits`) and **Low · ≤200 KB/s** (15 fps / 1.05 Mbps + 155 KB/s byte pacer / 48 kbps Opus) without reconnecting. Verify 1 Hz UI rate/FPS/ACK-RTT telemetry, final-frame stability (`MACREMOTE_AVC_REFINE_FRAMES=0` vs `1`), and ≤200 KB/s total wire rate under 80 ms RTT shaping. |
+| Graphics & bandwidth | On the same `mstsc` client, connect with 16-bit then 32-bit color (legacy BitmapUpdate vs H.264/AVC420). Switch live between High (60 fps, 100 Mbps, PCM preferred) and Low (30 fps, 3.5 Mbps, 165 KB/s video pacer, compressed audio preferred). Verify 1 Hz telemetry and final-frame stability (`MACREMOTE_AVC_REFINE_FRAMES=0` vs `1`). Measure the 200 KB/s Low wire target under 80 ms RTT shaping, reporting the initial burst, steady state, negotiated audio and protocol overhead separately. |
 | RDP output/scaling | Editable 16:9 output width/height, two baseline choices plus custom WxH, eight nonlinear scale choices, hidden fixed 3% existing-HiDPI reuse threshold, near-16:9 checks and draft-only selection, explicit creation/restart-required/unsupported/apply mode states, independent transport pixels, 2x backing capture, cursor/mouse/drag/resize, existing display override preservation (ADR-0010) |
 | Remote audio | Drag 100% → 25% → 0% during playback, mute/unmute at 25%, reconnect two devices with different preferences, disconnect the primary while both are connected, check local Mac playback throughout |
+| Audio backlog | Stall one Shadow sound consumer for 500 ms during continuous capture. Check that its queue stops accepting samples at eight messages, another listener keeps receiving audio, and recovery skips expired blocks and resumes fresh audio. Check PCM, Opus and AAC separately. |
 | Input | Mouse buttons, drag, long press, wheel, keyboard left/right modifiers, Command/Option, IME, Caps Lock, release on disconnect |
 | Karabiner parity | Absent/present; physical vs remote; global and device-specific rules; Fn/Globe, Alt+Tab, Ctrl+Arrow, Ctrl+Insert, F11; no extra adapter |
 | Extended keys | Bare Insert/Help, Ctrl+Insert, Shift+Insert, Print Screen vs numpad `*`, Home/End | Preserve extended scan codes, no unintended Help or duplicate transformations |
@@ -104,6 +105,122 @@ For each workload, use 1920×1080 baseline; later add HiDPI and different client
 
 An unavailable metric must display as `N/A`. A UI **must not** fabricate a measured client FPS or end-to-end latency from server-side counters.
 
+### Native client and host pacing checks
+
+- With two AVC420 viewers, increase ACK delay on one connection. Confirm
+  the measured ACK latency changes without ratcheting down the selected
+  bitrate, FPS or in-flight limit. Verify the second viewer stays responsive
+  and that a manual bandwidth mode change still applies.
+- With `MACREMOTE_AVC_REFINE_FRAMES=10`, check that Low mode drains each
+  refinement when budget permits. Hold ACKs with only one slot left. Verify
+  there is no 50 ms refinement poll, new damage uses the reserved slot,
+  and the next ACK lets pending work resume without mouse input.
+- In the client graphics regression, 64 isolated pixels in two opposite
+  corners of a 4K desktop must stay covered by at most 32 uploads totaling
+  at most 256 pixels. On a live client, compare the texture with the GDI
+  framebuffer after bursty updates and after shrinking the window.
+- In Connect, copy a local folder and switch back to the session. Verify the
+  format announcement starts on focus without waiting for the next timer.
+  Repeat with a TIFF-only image and immediately copy text. Check that the
+  newer text wins, only one paste occurs, and scrolling stays responsive.
+  Repeat across reconnect. The offline client-clipboard test uses a private
+  pasteboard, synthetic content and a mock channel.
+- During a slow folder copy on the host, paste from another viewer and
+  disconnect the first viewer. Repeat with a newer local copy and with a
+  newer remote offer. Check that the stale folder is never announced. The
+  server clipboard regression pauses a synthetic provider and checks that
+  another thread can acquire the session lock during the read.
+- With a static desktop, restore a minimized client and connect a second
+  viewer. Both should see the current image without needing a mouse move.
+  Repeat after display sleep. Check that idle capture does not keep publishing.
+- Run `tools/bench-scaled-dirty.c` against the matching patched headers on
+  arm64 and x86_64. Report diff and merge p95 separately from encode latency.
+  The 2304-pixel horizontal band spans 18 adjacent tiles in one copy run.
+  The full-screen case should still take the bounded full-copy fallback.
+- Interrupt a connected session and request a manual reconnect or bandwidth
+  change during retry backoff. Verify the request wakes the retry immediately,
+  only one connection attempt remains active, and the HUD reports the correct
+  operation. Verify a manual retry during the final failure callback with the
+  offline invalid-gateway test in `test_client_profile_spec.c`.
+- Close a connecting window while its certificate decision is queued. No trust
+  decision should be saved, and a second session must remain interactive.
+  Repeat with multiple windows and Quit. Observe worker cleanup and check that
+  Quit replies once, with a five-second fallback for stuck transport shutdown.
+- With Command held, switch from C to E, release Command and type normally.
+  Check that neither Ctrl nor Win sticks. Hold both Shift keys and release them
+  separately. Repeat with pointer lock and raw modifiers. On an upper monitor,
+  check that pointer lock warps to the session window on that monitor.
+- Compare small positive and negative trackpad movements on each axis. Check
+  direction changes, momentum, fast swipes and a discrete wheel. A movement of
+  one negative RDP unit must decode as -1, with no jump of several lines.
+  With a queued backlog, verify same-axis fractions add up to the original
+  distance. Reverse direction, scroll diagonally, move the pointer or press
+  a modifier and check that each boundary remains visible to the receiver.
+  During sustained slow writes, check that inbound processing runs between
+  input batches and that the last queued release needs no further user input.
+- Cover the entire session window briefly, then minimize it for several
+  seconds during motion. Verify short occlusions do not pause the peer.
+  Compare incoming graphics bytes with a peer supporting Suppress Output.
+  Confirm audio continues, a second session remains live, and a static
+  desktop changed while hidden refreshes on restore. Repeat across reconnect
+  and with a peer lacking suppression support. Minimize during a pending
+  resize, change the display scale and restore. Check the final pixel size
+  and scale reach the peer without another manual resize.
+- Hold the staging lock during a large desktop update and resize the window.
+  Check that AppKit still handles input. Stop publishing new frames, release
+  the lock and verify the last paint appears even on an idle desktop. Repeat
+  while minimizing and restoring the window and while reconnecting.
+- Stall outbound input writes while moving the pointer rapidly. Verify AppKit
+  can still open the toolbar, that hover updates collapse only up to the next
+  key or click, and that game recenter pairs keep their order. At the last
+  available movement slot, check a recenter and target enter together. When
+  the next pair is refused, click and check the previous accepted position.
+  Reconnect during the stall and check that no old click or keystroke reaches
+  the new session. Measure input-to-display time during downloads and at idle.
+- Drag with a modifier held, then switch windows, minimize, toggle pointer lock
+  or reconnect. Verify the button releases at the last remote position before
+  the modifier, with no stuck drag or duplicate click on return. Repeat with
+  both side buttons and check that a new session inherits no held input.
+- In Connect, switch from AVC444v2 to AVC420 on the same graphics channel.
+  Check that the codec label follows the largest encoded payload by codec
+  in the latest nonempty interval and resets on channel replacement. Compare
+  KB/s against graphics surface command bytes over elapsed time. Audio,
+  clipboard and transport overhead are excluded. Verify that an idle
+  desktop shows zero throughput while retaining its last observed codec.
+- In Connect, FPS counts new remote updates with a nonzero Metal presentation
+  timestamp in the preceding second. Redrawing the same texture does not count.
+  Metal P95 measures the interval from the latest staging commit to presentation
+  over that window (up to 256 samples). Check for N/A before the first sample
+  and zero FPS with N/A delay after one second of inactivity. A surface resize
+  starts a fresh history. The expanded badge shows GDI commits per second.
+  Coalescing can hide
+  the age of earlier updates. Measure actual input-to-display separately with
+  a high-speed camera capturing both the input and the resulting visible change.
+- Compare the same scroll, typing and window-drag sequence at 60 Hz and, where
+  available, 120 Hz. Record displayed frame intervals and missed refreshes.
+  Release the resize handle and verify the last layout is queued immediately.
+  Repeat during reconnect and switch between 1x and HiDPI at the same pixel
+  dimensions. Verify that identical effective sizes and scales coalesce, that
+  a failed send can be retried, and that the final remote size matches.
+  With Metal validation enabled in a separate run, check for concurrent texture
+  access. Resize during motion, minimize and restore, then stop on a known image.
+  Fully cover the window during scrolling. Verify that texture uploads stop
+  and uncovering the window presents the latest image without a new input.
+  Close a covered window to check shutdown with pending frame notifications.
+  Check that the last partial update appears without further input.
+  Hold the drawable unavailable on a static desktop. Check the automatic
+  retries stop after 16, 32, 64, 128 and 256 ms delays. Restore the drawable
+  and trigger a window repaint or a new remote update to confirm recovery. Reconnect at the same dimensions and verify the last
+  image stays visible with a waiting indicator until the new desktop is shown.
+  Cover and uncover the window during first paint and verify a late callback
+  from the previous connection cannot dismiss the indicator.
+  A clean remote disconnect offers Close and Reconnect. An initialization
+  failure without a native session offers Close only.
+- On the WAN profile, hold output blocked past the idle refinement deadline
+  while new damage is pending. Check CPU and wait traces for repeated zero-time
+  waits. After writes resume, verify that the latest damage reaches the client
+  before idle refinement and that key releases still arrive.
+
 ## 6. Reporting template
 
 For each run: date; git commit / upstream version; macOS & Windows versions; Apple Silicon model; client name/version; exact RDP negotiated codec; display mode/resolution; port; network profile; workload; 3+ repeated runs; median/p95; failure notes; artifacts and sanitized logs.
@@ -130,9 +247,12 @@ review. See [ADR-0007](adr/0007-native-macos-login.md).
   announcements and a new local copy during an outstanding remote request.
 - The native remote audio test drives the production capture callback with
   synthetic stereo samples and decodes the Opus packets submitted to
-  `rdpsnd`. It checks dynamic 128 kbps (320 B) ↔ 48 kbps (120 B) packets per
-  20 ms, 0 bytes during mute, stale packet rejection on unmute, and `rdp-session.json`
-  telemetry publishing. Native H.264 tests verify SPS VUI low-latency rewriting
+  `rdpsnd`. It checks live PCM ↔ Opus and PCM ↔ AAC switches, rejection of a
+  held packet after a mode change or a 150 ms stall, fresh packet recovery,
+  0 bytes during mute and stale packet rejection on unmute. It also holds
+  the preferences lock during stream lookups, delays the session writer
+  across two telemetry samples, and checks for stale state after disconnect.
+  Native H.264 tests verify SPS VUI low-latency rewriting
   (`max_num_reorder_frames=0`, `max_dec_frame_buffering=1`), real VideoToolbox
   1080p/1296p roundtrip decoding, and the Low-mode ≤200 KB/s wire budget and
   token-bucket pacer. Swift tests cover `BandwidthMode`, `SessionStatus`, legacy
