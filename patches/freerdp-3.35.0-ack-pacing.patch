@@ -1,0 +1,111 @@
+diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
+index 200a2b7..e4e3676 100644
+--- a/server/shadow/shadow_client.c
++++ b/server/shadow/shadow_client.c
+@@ -1673,6 +1673,8 @@ static UINT wrapRdpgfxSurfaceFrameCommand(rdpShadowEncoder* encoder, RdpgfxServe
+ 	start.frameId = shadow_encoder_create_frame_id(encoder);
+ 	/* the client acknowledges the frame id of the EndFrame PDU */
+ 	end.frameId = start.frameId;
++	const UINT32 inFlight = shadow_encoder_inflight_frames(encoder);
++	encoder->statsMaxInFlight = MAX(encoder->statsMaxInFlight, inFlight);
+ 	return IFCALLRESULT(CHANNEL_RC_OK, context->SurfaceFrameCommand, context, cmd, &start, &end);
+ }
+ 
+@@ -3670,6 +3672,8 @@ static void shadow_client_gfx_stats(rdpShadowClient* client)
+ 			stats.inFlightMax = encoder->statsMaxInFlight;
+ 			stream_stats_observer(client, &stats);
+ 		}
++		encoder->statsLogMaxInFlight = MAX(encoder->statsLogMaxInFlight, encoder->statsMaxInFlight);
++		encoder->statsMaxInFlight = shadow_encoder_inflight_frames(encoder);
+ 		encoder->statsVideoBytes = 0;
+ 		encoder->statsVideoFrames = 0;
+ 		encoder->statsRefineFrames = 0;
+@@ -3690,16 +3694,16 @@ static void shadow_client_gfx_stats(rdpShadowClient* client)
+ 					          " ackRtt=%" PRIu32 "/%" PRIu32 "ms inFlight=%" PRIu32 " held=%" PRIu64,
+ 					          encoder->statsCodec ? encoder->statsCodec : "none", kbps, avgFps,
+ 					          encoder->statsLogRefineFrames, rttP50, rttP95,
+-					          encoder->statsMaxInFlight, encoder->statsHeld);
++					          encoder->statsLogMaxInFlight, encoder->statsHeld);
+ 				else
+ 					WLog_INFO(TAG,
+ 					          "MacRemote stream: codec=%s video=%.1f KB/s fps=%.1f refine=%" PRIu32
+ 					          " ackRtt=N/A inFlight=%" PRIu32 " held=%" PRIu64,
+ 					          encoder->statsCodec ? encoder->statsCodec : "none", kbps, avgFps,
+-					          encoder->statsLogRefineFrames, encoder->statsMaxInFlight,
++					          encoder->statsLogRefineFrames, encoder->statsLogMaxInFlight,
+ 					          encoder->statsHeld);
+ 			}
+-			encoder->statsMaxInFlight = 0;
++			encoder->statsLogMaxInFlight = 0;
+ 			encoder->statsHeld = 0;
+ 			encoder->statsLogVideoBytes = 0;
+ 			encoder->statsLogVideoFrames = 0;
+@@ -3927,7 +3931,7 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+ 				        : 100u;
+ 				timeout = MIN(timeout, rem);
+ 			}
+-			else /* Idle refinement cannot run while newer damage is held. */
++			else if (client->encoder->avcDrainDeadline != 0) /* No timer while waiting for ACK. */
+ 			{
+ 				const UINT64 due = client->encoder->avcDrainDeadline;
+ 				const DWORD rem =
+@@ -4194,15 +4198,18 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+ 				shadow_client_get_stream_profile(client, &profile);
+ 				shadow_pacer_configure(&encoder->pacer, profile.pacerBytesPerSec,
+ 				                       profile.pacerBurstBytes, now);
+-				const UINT32 batch =
+-				    shadow_startup_ack_drain_batch(encoder->avcDrainRemaining, encoder->everAcked);
+ 				const UINT32 limit = shadow_client_inflight_limit(client, &profile);
++				const UINT32 batch = shadow_refinement_batch(
++				    encoder->avcDrainRemaining, encoder->everAcked, limit,
++				    shadow_encoder_inflight_frames(encoder), profile.pacerBytesPerSec != 0);
+ 				const UINT32 pacerWait = shadow_pacer_wait_ms(&encoder->pacer, now);
+-				if ((limit && shadow_encoder_inflight_frames(encoder) + batch >= limit) ||
+-				    pacerWait > 0)
++				if (!batch)
+ 				{
+-					encoder->avcDrainDeadline = now + MAX(50u, pacerWait);
++					/* Recheck after channel activity or telemetry, without polling for ACKs. */
++					encoder->avcDrainDeadline = 0;
+ 				}
++				else if (pacerWait > 0)
++					encoder->avcDrainDeadline = now + pacerWait;
+ 				else
+ 				{
+ 					if (!shadow_client_flush_avc420(client, batch))
+diff --git a/server/shadow/shadow_encoder.h b/server/shadow/shadow_encoder.h
+index d68dd29..831f19f 100644
+--- a/server/shadow/shadow_encoder.h
++++ b/server/shadow/shadow_encoder.h
+@@ -88,6 +88,7 @@ struct rdp_shadow_encoder
+ 	BOOL everAcked; /* the client acknowledged a frame at least once */
+ 	BOOL warnedNoAck;
+ 	UINT32 statsMaxInFlight;
++	UINT32 statsLogMaxInFlight;
+ 	UINT64 statsHeld;
+ 	UINT64 statsLogged;
+ 	UINT64 statsPublished;
+diff --git a/server/shadow/shadow_startup_pacing.h b/server/shadow/shadow_startup_pacing.h
+index cdb0012..8ddcc47 100644
+--- a/server/shadow/shadow_startup_pacing.h
++++ b/server/shadow/shadow_startup_pacing.h
+@@ -14,4 +14,19 @@ static inline uint32_t shadow_startup_ack_drain_batch(uint32_t remaining, int ac
+     const uint32_t cap = acked ? 5 : 1;
+     return remaining < cap ? remaining : cap;
+ }
++/* Keep one slot free for new desktop damage. With a byte budget, account
++ * for each encoded picture before deciding whether to send the next one. */
++static inline uint32_t shadow_refinement_batch(uint32_t remaining, int acked,
++                                               uint32_t limit, uint32_t inFlight, int paced)
++{
++    uint32_t batch = shadow_startup_ack_drain_batch(remaining, acked);
++    if (paced && batch > 1)
++        batch = 1;
++    if (limit == 0)
++        return batch;
++    if (inFlight >= limit - 1u)
++        return 0;
++    const uint32_t available = limit - inFlight - 1u;
++    return batch < available ? batch : available;
++}
+ #endif

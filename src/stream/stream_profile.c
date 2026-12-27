@@ -135,7 +135,7 @@ void mr_flow_control_adapt(
     }
 
     const uint32_t baseRtt = fc->baselineRttMs > 0u ? fc->baselineRttMs : 10u;
-    const bool rttInflated = (p95RttMs > 0u) && (p95RttMs > (baseRtt * 18u) / 10u + 8u);
+    const bool rttInflated = (uint64_t)p95RttMs > (uint64_t)baseRtt * 18u / 10u + 8u;
     const bool congested = rttInflated || (encoderBacklogFrames >= 2u);
 
     if (congested) {
@@ -169,11 +169,11 @@ void mr_flow_control_adapt(
     }
 
     /* Throughput-preserving in-flight window sized by target FPS * base RTT. */
-    uint32_t bdpFrames = (fc->currentFps * baseRtt + 999u) / 1000u;
+    uint64_t bdpFrames = ((uint64_t)fc->currentFps * baseRtt + 999u) / 1000u;
     if (bdpFrames < 4u)
         bdpFrames = 4u;
     const MRStreamProfile *p = mr_stream_profile_get(fc->mode);
     if (bdpFrames > p->maxInFlight)
         bdpFrames = p->maxInFlight;
-    fc->currentInFlightCap = bdpFrames;
+    fc->currentInFlightCap = (uint32_t)bdpFrames;
 }

@@ -802,7 +802,7 @@ index b70830a..9e80ced 100644
  	/* input state: mouse buttons down, modifiers down, the last click */
  	UINT32 buttonsDown;
 diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
-index 86af358..5ce8e97 100644
+index 86af358..071bd3a 100644
 --- a/server/shadow/shadow_client.c
 +++ b/server/shadow/shadow_client.c
 @@ -37,14 +37,68 @@
@@ -1286,7 +1286,7 @@ index 86af358..5ce8e97 100644
  }
  
  /* How often the output a client has not taken yet is written on: nothing signals that its socket
-@@ -3594,9 +3880,32 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+@@ -3594,9 +3880,33 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  			events[nCount++] = gfxevent;
  #endif
  
@@ -1298,7 +1298,8 @@ index 86af358..5ce8e97 100644
 +		if (client->encoder->avcDrainRemaining &&
 +		    (!client->activated || client->suppressOutput || !gfxstatus.gfxSurfaceCreated))
 +			client->encoder->avcDrainRemaining = 0;
-+		if (client->encoder->gfxHeld || client->encoder->avcDrainRemaining)
++		if (client->activated && !client->suppressOutput && !outputBlockedSince &&
++		    (client->encoder->gfxHeld || client->encoder->avcDrainRemaining))
 +		{
 +			const UINT64 now = GetTickCount64();
 +			if (client->encoder->gfxHeld)
@@ -1310,7 +1311,7 @@ index 86af358..5ce8e97 100644
 +				        : 100u;
 +				timeout = MIN(timeout, rem);
 +			}
-+			if (client->encoder->avcDrainRemaining)
++			else /* Idle refinement cannot run while newer damage is held. */
 +			{
 +				const UINT64 due = client->encoder->avcDrainDeadline;
 +				const DWORD rem =
@@ -1321,7 +1322,7 @@ index 86af358..5ce8e97 100644
  		/* With a UDP tunnel on offer the channel manager is checked every second: it moves
  		 * the channels to the tunnel once it has waited long enough for the client's answers
  		 * to their creation, and nothing signals that moment. Use a deadline rather than
-@@ -3676,27 +3985,36 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+@@ -3676,27 +3986,36 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  						break;
  					}
  				}
@@ -1374,7 +1375,7 @@ index 86af358..5ce8e97 100644
  				}
  			}
  			else
-@@ -3813,18 +4131,57 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+@@ -3813,18 +4132,57 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  		}
  #endif
  

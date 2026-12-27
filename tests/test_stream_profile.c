@@ -122,6 +122,16 @@ static void test_fps_gate_and_rtt(void)
     assert(p50 == 26);
     assert(p95 == 80);
     assert(!shadow_rtt_summarize(&rtt, &p50, &p95)); /* window reset */
+
+    /* A single outlier stays visible in the P95 of small samples. */
+    for (uint32_t n = 1; n < 20; ++n) {
+        for (uint32_t i = 0; i < n; ++i) {
+            shadow_rtt_record_send(&rtt, i + 1, 1000);
+            shadow_rtt_record_ack(&rtt, i + 1, i == 0 ? 1200 : 1010);
+        }
+        assert(shadow_rtt_summarize(&rtt, &p50, &p95));
+        assert(p95 == 200);
+    }
 }
 
 int main(void)
