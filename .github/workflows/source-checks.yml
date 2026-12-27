@@ -78,9 +78,49 @@ jobs:
             apps/macos/DefaultHandlerService.swift \
             apps/macos/ClientApp/RDPLaunchRouter.swift \
             apps/macos/ClientApp/GameInputController.swift \
+            apps/macos/ClientApp/FramePresentationStats.swift \
             apps/macos/ClientApp/MetalSessionView.swift \
             apps/macos/ClientApp/SessionWindowController.swift \
             apps/macos/ClientApp/ClientAppMain.swift
+
+      - name: Stream pacing and ACK regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/ack-pacing.XXXXXX")"
+          for name in h264-streaming ack-pacing; do
+            patch="$PWD/patches/freerdp-3.35.0-$name.patch"
+            (cd "$work" && git apply --include=server/shadow/shadow_stream_control.h \
+              --include=server/shadow/shadow_startup_pacing.h "$patch")
+          done
+          clang -O2 -std=c11 -DNDEBUG -I "$work/server/shadow" \
+            src/stream/stream_profile.c tests/test_stream_profile.c -o "$work/test-stream"
+          "$work/test-stream"
+          clang -O2 -std=c11 -DNDEBUG -I "$work/server/shadow" \
+            tests/test_startup_ack_pacing.c -o "$work/test-startup"
+          "$work/test-startup"
+
+      - name: Scaled RGB damage regression and timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch="$PWD/patches/freerdp-3.35.0-scaled-dirty-tiles.patch"
+          header=server/shadow/Mac/mac_scaled_dirty.h
+          work="$(mktemp -d "$RUNNER_TEMP/scaled-dirty.XXXXXX")"
+          (cd "$work" && git apply --include="$header" "$patch")
+          clang -O3 -std=c11 -DNDEBUG -I "$work/$(dirname "$header")" \
+            tests/test_scaled_dirty_tiles.c -o "$work/test-scaled"
+          "$work/test-scaled"
+          clang -O3 -std=c11 -I "$work/$(dirname "$header")" \
+            tools/bench-scaled-dirty.c -o "$work/bench-scaled"
+          "$work/bench-scaled"
+
+      - name: Client framebuffer and input regression
+        run: |
+          xcrun clang -std=c11 -Wall -Wextra -I src/client \
+            src/client/rdp_client_gfx.c src/client/rdp_client_input.c \
+            tests/test_client_gfx_input.c -o "$RUNNER_TEMP/test-client-gfx-input"
+          "$RUNNER_TEMP/test-client-gfx-input"
 
       - name: Client profile, launch router, and game input regression
         shell: bash
@@ -101,6 +141,7 @@ jobs:
             apps/macos/DefaultHandlerService.swift \
             apps/macos/ClientApp/RDPLaunchRouter.swift \
             apps/macos/ClientApp/GameInputController.swift \
+            apps/macos/ClientApp/FramePresentationStats.swift \
             tests/test_client_launch_and_game.swift \
             -o "$RUNNER_TEMP/test-client-launch-and-game"
           "$RUNNER_TEMP/test-client-launch-and-game" apps/macos/ClientApp/Info.plist
