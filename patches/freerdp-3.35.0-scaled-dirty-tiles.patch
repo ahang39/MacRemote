@@ -1,9 +1,9 @@
 diff --git a/server/shadow/Mac/mac_scaled_dirty.h b/server/shadow/Mac/mac_scaled_dirty.h
 new file mode 100644
-index 0000000..95de0b7
+index 0000000..ae0459a
 --- /dev/null
 +++ b/server/shadow/Mac/mac_scaled_dirty.h
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,113 @@
 +/* Full-resolution BGRA/BGRX output damage comparison.
 + * For ScreenCaptureKit streams scaled to the RDP dimensions, the capture
 + * delegate conservatively refreshes the entire BGRA buffer because its dirty
@@ -18,6 +18,7 @@ index 0000000..95de0b7
 +#define MAC_SCALED_DIRTY_H
 +#include <stdint.h>
 +#include <stddef.h>
++#include <string.h>
 +#define MAC_SCALED_DIRTY_TILE_SIZE 128u
 +#define MAC_SCALED_DIRTY_FULL UINT32_MAX
 +
@@ -35,7 +36,27 @@ index 0000000..95de0b7
 +    {
 +        const uint8_t *s = src + (size_t)y * srcStride + (size_t)left * 4u;
 +        const uint8_t *d = old + (size_t)y * oldStride + (size_t)left * 4u;
-+        for (uint32_t x = left; x < right; x++, s += 4, d += 4)
++        uint32_t x = left;
++#if defined(__clang__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
++        /* Compare 16 complete pixels per branch on arm64 and x86_64. Fixed
++         * size memcpy supports unaligned rows without aliasing assumptions.
++         * OR the XORs before masking X so differences cannot cancel. */
++        typedef uint32_t PixelQuad __attribute__((vector_size(16)));
++        for (; x + 16u <= right; x += 16u, s += 64, d += 64)
++        {
++            PixelQuad diff = { 0, 0, 0, 0 };
++            for (size_t i = 0; i < 4; i++)
++            {
++                PixelQuad a, b;
++                memcpy(&a, s + i * sizeof(a), sizeof(a));
++                memcpy(&b, d + i * sizeof(b), sizeof(b));
++                diff |= a ^ b;
++            }
++            if ((diff[0] | diff[1] | diff[2] | diff[3]) & 0x00ffffffu)
++                return 1;
++        }
++#endif
++        for (; x < right; x++, s += 4, d += 4)
 +        {
 +            if (s[0] != d[0] || s[1] != d[1] || s[2] != d[2])
 +                return 1;
@@ -78,9 +99,26 @@ index 0000000..95de0b7
 +    }
 +    return count;
 +}
++
++/* The collector emits row-major tiles. Merge only contiguous horizontal
++ * runs so copy and region updates never include a clean gap. */
++static inline uint32_t mac_scaled_merge_runs(macScaledDirtyRect* tiles, uint32_t count)
++{
++    uint32_t runs = 0;
++    for (uint32_t i = 0; i < count; i++)
++    {
++        const macScaledDirtyRect tile = tiles[i];
++        if (runs && tiles[runs - 1].right == tile.left &&
++            tiles[runs - 1].top == tile.top && tiles[runs - 1].bottom == tile.bottom)
++            tiles[runs - 1].right = tile.right;
++        else
++            tiles[runs++] = tile;
++    }
++    return runs;
++}
 +#endif
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index f59ab72..129a34a 100644
+index f59ab72..560cdb7 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -49,6 +49,7 @@
@@ -91,7 +129,14 @@ index f59ab72..129a34a 100644
  
  #define TAG SERVER_TAG("shadow.mac")
  
-@@ -945,17 +946,84 @@ static void mac_shadow_send_frame(macShadowSubsystem* mac)
+@@ -931,4 +932,6 @@ static void mac_shadow_send_frame(macShadowSubsystem* mac)
+ 	{
+ 		const RECTANGLE_16 surfaceRect = { 0, 0, (UINT16)surface->width, (UINT16)surface->height };
++		if (mac->refreshPending)
++			(void)region16_union_rect(&region, &region, &surfaceRect);
+ 		(void)region16_intersect_rect(&region, &region, &surfaceRect);
+ 	}
+@@ -945,17 +948,87 @@ static void mac_shadow_send_frame(macShadowSubsystem* mac)
  		UINT32 count = 0;
  		const RECTANGLE_16* rects = region16_rects(&region, &count);
  
@@ -101,9 +146,9 @@ index f59ab72..129a34a 100644
 +		/* Scaling makes ScreenCaptureKit report the full destination as dirty
 +		 * for safety. Keep that full local BGRA refresh, but find the *actual*
 +		 * RGB changes against the prior published shadow surface before sending
-+		 * RemoteFX tiles. Fast path only when the incoming region covers all. */
++		 * tiles. A bounding box spanning distant edits is not a full frame. */
 +		const RECTANGLE_16* extent = region16_extents(&region);
-+		const BOOL allDirty = extent && extent->left == 0 && extent->top == 0 &&
++		const BOOL allDirty = count == 1 && extent && extent->left == 0 && extent->top == 0 &&
 +		                        extent->right == surface->width &&
 +		                        extent->bottom == surface->height;
 +		BOOL handledWithTiles = FALSE;
@@ -128,7 +173,8 @@ index f59ab72..129a34a 100644
 +				actualChange = tileCount != 0;
 +				if (!actualChange)
 +					mac->scaledDiffSkipped++;
-+				for (UINT32 t = 0; t < tileCount; t++)
++				const UINT32 runCount = mac_scaled_merge_runs(tiles, tileCount);
++				for (UINT32 t = 0; t < runCount; t++)
 +				{
 +					/* Both formats are 32-bit BGRX/BGRA; use the regular
 +					 * pixel copier to keep alpha/stride handling identical. */
@@ -175,15 +221,30 @@ index f59ab72..129a34a 100644
 +			mac->scaledDiffTiles = mac->scaledDiffFull = 0;
  		}
  		LeaveCriticalSection(&surface->lock);
-+		if (!actualChange)
++		/* A static surface can still have per-client damage after restore. */
++		if (!actualChange && !mac->refreshPending)
 +		{
 +			(void)CVPixelBufferUnlockBaseAddress(frame, kCVPixelBufferLock_ReadOnly);
 +			goto out;
 +		}
++		mac->refreshPending = FALSE;
  	}
  
  	(void)CVPixelBufferUnlockBaseAddress(frame, kCVPixelBufferLock_ReadOnly);
-@@ -1486,6 +1554,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -978,10 +1051,7 @@ static void mac_shadow_refresh(macShadowSubsystem* mac)
+ static void mac_shadow_refresh(macShadowSubsystem* mac)
+ {
+-	const RECTANGLE_16 all = { 0, 0, (UINT16)mac->width, (UINT16)mac->height };
+-
+-	EnterCriticalSection(&mac->frameLock);
+-	(void)region16_union_rect(&mac->pending, &mac->pending, &all);
+-	LeaveCriticalSection(&mac->frameLock);
++	/* Only the subsystem thread handles requests and publishes frames. */
++	mac->refreshPending = TRUE;
+ 
+ 	EnterCriticalSection(&mac->clientLock);
+ 	mac->cursorResend = TRUE;
+@@ -1486,6 +1556,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  	region16_clear(&mac->pending);
  	LeaveCriticalSection(&mac->frameLock);
  	mac->sizeWarned = FALSE;
@@ -191,7 +252,7 @@ index f59ab72..129a34a 100644
  
  	if (desktopChanged && !shadow_screen_resize(subsystem->server->screen))
  		WLog_ERR(TAG, "the surface could not take the new size");
-@@ -1572,6 +1641,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1572,6 +1643,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  					CVPixelBufferRelease(mac->frame);
  				mac->frame = nullptr;
  				region16_clear(&mac->pending);
@@ -200,16 +261,17 @@ index f59ab72..129a34a 100644
  				(void)ResetEvent(mac->frameEvent);
  				if (mac->audioStream)
 diff --git a/server/shadow/Mac/mac_shadow.h b/server/shadow/Mac/mac_shadow.h
-index ed58954..c298975 100644
+index ed58954..b9a5ac1 100644
 --- a/server/shadow/Mac/mac_shadow.h
 +++ b/server/shadow/Mac/mac_shadow.h
-@@ -70,6 +70,14 @@ struct mac_shadow_subsystem
+@@ -70,6 +70,15 @@ struct mac_shadow_subsystem
  	REGION16 pending;
  	HANDLE frameEvent;
  	BOOL sizeWarned;
 +	/* Previous BGRA surface is complete and safe for exact tile comparison.
 +	 * Reset on resize / when stopping capture. */
 +	BOOL surfacePixelsReady;
++	BOOL refreshPending; /* Keep until a matching capture is available. */
 +	UINT64 scaledDiffFrames;
 +	UINT64 scaledDiffSkipped;
 +	UINT64 scaledDiffTiles;

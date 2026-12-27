@@ -703,7 +703,7 @@ index 2907022..fef80da 100644
  	}
  	if ((h264->RateControlMode == H264_RATECONTROL_CQP) && (enc->qp != h264->QP))
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 0edcdc9..83c0146 100644
+index 4f2ab52..75e0eaa 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -53,8 +53,26 @@
@@ -790,7 +790,7 @@ index 0edcdc9..83c0146 100644
  	}
  
 diff --git a/server/shadow/Mac/mac_shadow.h b/server/shadow/Mac/mac_shadow.h
-index 5982c1e..64cf72a 100644
+index b70830a..9e80ced 100644
 --- a/server/shadow/Mac/mac_shadow.h
 +++ b/server/shadow/Mac/mac_shadow.h
 @@ -79,6 +79,7 @@ struct mac_shadow_subsystem

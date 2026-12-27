@@ -36,7 +36,7 @@ index f0cc5a3..99715ac 100644
  }
  
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 83c0146..e3523eb 100644
+index 75e0eaa..5f632f4 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -717,17 +717,21 @@ static int mac_shadow_pam_authenticate(WINPR_ATTR_UNUSED rdpShadowSubsystem* sub

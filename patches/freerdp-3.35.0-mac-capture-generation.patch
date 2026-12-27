@@ -123,7 +123,7 @@ index 0000000..59e984b
 +}
 +#endif
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 129a34a..0edcdc9 100644
+index 560cdb7..4f2ab52 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -713,11 +713,13 @@ static int mac_shadow_pam_authenticate(WINPR_ATTR_UNUSED rdpShadowSubsystem* sub
@@ -207,7 +207,7 @@ index 129a34a..0edcdc9 100644
  	if (!InitializeCriticalSectionAndSpinCount(&mac->frameLock, 4000))
  	{
 diff --git a/server/shadow/Mac/mac_shadow.h b/server/shadow/Mac/mac_shadow.h
-index c298975..5982c1e 100644
+index b9a5ac1..b70830a 100644
 --- a/server/shadow/Mac/mac_shadow.h
 +++ b/server/shadow/Mac/mac_shadow.h
 @@ -57,6 +57,7 @@ struct mac_shadow_subsystem
