@@ -3,6 +3,8 @@
 #include "rdp_client_audio.h"
 #include "rdp_client_clipboard.h"
 #include "rdp_client_input.h"
+#include "rdp_client_traffic.h"
+#include "rdp_client_visibility.h"
 
 #include <pthread.h>
 #include <stdarg.h>
@@ -33,6 +35,7 @@
 #include <freerdp/multitransport.h>
 #include <freerdp/settings.h>
 #include <winpr/custom-crypto.h>
+#include <winpr/handle.h>
 #include <winpr/ssl.h>
 #include <winpr/synch.h>
 #include <winpr/wlog.h>
@@ -40,16 +43,19 @@
 typedef struct {
     rdpClientContext common;
     MRClientSession *session;
+    pcRdpgfxSurfaceCommand surfaceCommand;
 } MRFreeRDPContext;
 
 struct MRClientSession {
     pthread_mutex_t lock;
+    pthread_cond_t retryWake;
     pthread_t thread;
     bool threadStarted;
     atomic_bool stopRequested;
     atomic_bool reconnectRequested;
     atomic_bool workerExited;
     atomic_bool resetUdpFallback;
+    atomic_bool udpReady;
     atomic_int targetMode;
 
     char *host;
@@ -72,29 +78,41 @@ struct MRClientSession {
     uint32_t requestedScalePercent;
     bool pendingResize;
 
+    DispClientContext *disp;
+    uint32_t sentWidth, sentHeight, sentScale;
+    uint64_t lastLayoutNs;
+
     MRClientCallbacks callbacks;
     void *userData;
 
     MRClientGfxBuffer *gfx;
     MRClientClipboard *clipboard;
+    HANDLE workerWake;
+    uint64_t hiddenSinceNs;
+    bool displayChanged;
+    MRInputQueue inputQueue;
+    /* Only the connection worker tracks successfully transmitted input. */
     MRClientKeyState keyState;
+    uint8_t heldButtons;
+    uint16_t pointerX, pointerY;
 
     /* Guarded by lock while active on worker thread. */
     freerdp *instance;
-    DispClientContext *disp;
     RdpgfxClientContext *rdpgfx;
     bool connected;
 
     /* Telemetry accumulators (guarded by lock). */
     uint64_t lastSampleNs;
-    uint64_t framesInWindow;
-    uint64_t lastGfxBytes;
-    bool hasLastGfxBytes;
+    uint64_t lastCommittedFrames;
+    MRClientTraffic traffic;
+    uint64_t trafficStartNs;
     uint32_t measuredFps;
     int64_t measuredBytesPerSec;
-    uint64_t measuredUnackedFrames;
-    char activeCodecLabel[32];
+    const char *activeCodecLabel;
 };
+
+static bool drain_input(MRClientSession *s, uint64_t *hiddenSinceNs);
+static void release_on_worker(MRClientSession *s);
 
 static uint64_t monotonic_ns(void) {
     struct timespec ts;
@@ -210,13 +228,32 @@ bool mr_client_is_recoverable_disconnect(uint32_t lastError, uint32_t errorInfo)
     return false;
 }
 
-static void sleep_interruptible_ms(MRClientSession *s, uint32_t totalMs) {
-    uint32_t waited = 0;
-    while (waited < totalMs && !atomic_load(&s->stopRequested)) {
-        uint32_t chunk = (totalMs - waited) > 50 ? 50 : (totalMs - waited);
-        usleep(chunk * 1000u);
-        waited += chunk;
+static void emit_state(MRClientSession *s, MRClientState state, const char *msg) {
+    if (s && s->callbacks.onStateChanged) {
+        s->callbacks.onStateChanged(state, msg ? msg : "", s->userData);
     }
+}
+
+static void wait_for_retry(MRClientSession *s, uint32_t totalMs, bool tcpOnly,
+                           int attempt, int maxAttempts) {
+    char status[96];
+    snprintf(status, sizeof(status),
+             tcpOnly ? "Reconnecting over TCP (%d/%d)…" : "Reconnecting (%d/%d)…",
+             attempt, maxAttempts);
+    emit_state(s, MR_CLIENT_STATE_RECONNECTING, status);
+    const uint64_t deadline = monotonic_ns() + (uint64_t)totalMs * 1000000ULL;
+    pthread_mutex_lock(&s->lock);
+    while (!atomic_load(&s->stopRequested) && !atomic_load(&s->reconnectRequested)) {
+        const uint64_t now = monotonic_ns();
+        if (now >= deadline) break;
+        const uint64_t remaining = deadline - now;
+        const struct timespec delay = {
+            .tv_sec = (time_t)(remaining / 1000000000ULL),
+            .tv_nsec = (long)(remaining % 1000000000ULL)
+        };
+        if (pthread_cond_timedwait_relative_np(&s->retryWake, &s->lock, &delay) != 0) break;
+    }
+    pthread_mutex_unlock(&s->lock);
 }
 
 static char *dup_str(const char *s) {
@@ -318,15 +355,36 @@ uint32_t mr_client_compute_effective_scale(
     return snapped;
 }
 
-static UINT send_monitor_layout_locked(MRClientSession *s, DispClientContext *disp) {
-    if (!s || !disp || !disp->SendMonitorLayout) {
-        return CHANNEL_RC_NOT_CONNECTED;
+static void wake_display_locked(MRClientSession *s) {
+    s->displayChanged = true;
+    if (s->connected) (void)SetEvent(s->workerWake);
+}
+
+static void flush_resize(MRClientSession *s) {
+    pthread_mutex_lock(&s->lock);
+    DispClientContext *disp = s->disp;
+    if (!s->pendingResize || !disp || !disp->SendMonitorLayout) {
+        pthread_mutex_unlock(&s->lock);
+        return;
     }
+    const uint32_t width = s->requestedWidth, height = s->requestedHeight;
+    const uint32_t scale = s->requestedScalePercent;
     MRClientBandwidthMode mode = (MRClientBandwidthMode)atomic_load(&s->targetMode);
     uint32_t w = 0, h = 0;
-    mr_client_compute_target_size(mode, s->requestedWidth, s->requestedHeight, &w, &h);
+    mr_client_compute_target_size(mode, width, height, &w, &h);
     uint32_t effectiveScale = mr_client_compute_effective_scale(
-        mode, s->requestedWidth, s->requestedHeight, s->requestedScalePercent);
+        mode, width, height, scale);
+
+    /* AppKit can report the final drawable size again after live resize.
+     * Only suppress recent successful duplicates, never a failed send. */
+    const uint64_t now = monotonic_ns();
+    s->pendingResize = false;
+    if (s->lastLayoutNs && now - s->lastLayoutNs < 500000000ULL &&
+        s->sentWidth == w && s->sentHeight == h && s->sentScale == effectiveScale) {
+        pthread_mutex_unlock(&s->lock);
+        return;
+    }
+    pthread_mutex_unlock(&s->lock);
 
     DISPLAY_CONTROL_MONITOR_LAYOUT layout;
     memset(&layout, 0, sizeof(layout));
@@ -346,79 +404,45 @@ static UINT send_monitor_layout_locked(MRClientSession *s, DispClientContext *di
     layout.Orientation = ORIENTATION_LANDSCAPE;
     layout.DesktopScaleFactor = effectiveScale;
     layout.DeviceScaleFactor = effectiveScale >= 180 ? 180 : (effectiveScale >= 140 ? 140 : 100);
-    s->pendingResize = false;
-    return disp->SendMonitorLayout(disp, 1, &layout);
+    /* FreeRDP serializes DISP close with writes. Only this worker tears down
+     * the plugin. A request arriving during the write stays pending. */
+    UINT rc = disp->SendMonitorLayout(disp, 1, &layout);
+    pthread_mutex_lock(&s->lock);
+    if (rc == CHANNEL_RC_OK && s->disp == disp) {
+        s->sentWidth = w;
+        s->sentHeight = h;
+        s->sentScale = effectiveScale;
+        s->lastLayoutNs = now;
+    } else {
+        s->lastLayoutNs = 0;
+        s->pendingResize = true;
+    }
+    pthread_mutex_unlock(&s->lock);
 }
 
-static void emit_state(MRClientSession *s, MRClientState state, const char *msg) {
-    if (s && s->callbacks.onStateChanged) {
-        s->callbacks.onStateChanged(state, msg ? msg : "", s->userData);
-    }
+/* FreeRDP updates its plain counters on the dynamic channel thread. Never
+ * read them from the AppKit timer or hold the session mutex through decode. */
+static UINT observe_surface(RdpgfxClientContext *gfx, const RDPGFX_SURFACE_COMMAND *cmd) {
+    rdpGdi *gdi = (rdpGdi *)gfx->custom;
+    MRFreeRDPContext *mctx = (MRFreeRDPContext *)gdi->context;
+    MRClientTraffic *traffic = &mctx->session->traffic;
+    mr_traffic_record(traffic, cmd->codecId, cmd->length);
+    return mctx->surfaceCommand(gfx, cmd);
 }
 
-static void update_gfx_stats_locked(MRClientSession *s, uint64_t nowNs) {
-    if (!s->rdpgfx) return;
-
-    const size_t maxIdx = rdpgfx_stats_max_index();
-    uint64_t totalBytes = 0;
-    uint64_t avc444v2Count = 0;
-    uint64_t avc444Count = 0;
-    uint64_t avc420Count = 0;
-    uint64_t clearCount = 0;
-    uint64_t rfxCount = 0;
-
-    for (size_t i = 0; i < maxIdx; i++) {
-        const char *name = rdpgfx_stats_name_for_index(i);
-        if (!name) continue;
-        size_t len = strlen(name);
-        if (len > 6 && strcmp(name + len - 6, "_BYTES") == 0) {
-            totalBytes += rdpgfx_stats_value_for_index(s->rdpgfx, i);
-        } else if (strcmp(name, "RDPGFX_CODECID_AVC444v2") == 0) {
-            avc444v2Count = rdpgfx_stats_value_for_index(s->rdpgfx, i);
-        } else if (strcmp(name, "RDPGFX_CODECID_AVC444") == 0) {
-            avc444Count = rdpgfx_stats_value_for_index(s->rdpgfx, i);
-        } else if (strcmp(name, "RDPGFX_CODECID_AVC420") == 0) {
-            avc420Count = rdpgfx_stats_value_for_index(s->rdpgfx, i);
-        } else if (strcmp(name, "RDPGFX_CODECID_CLEARCODEC") == 0) {
-            clearCount = rdpgfx_stats_value_for_index(s->rdpgfx, i);
-        } else if (strcmp(name, "RDPGFX_CODECID_CAPROGRESSIVE") == 0 ||
-                   strcmp(name, "RDPGFX_CODECID_CAPROGRESSIVE_V2") == 0) {
-            rfxCount += rdpgfx_stats_value_for_index(s->rdpgfx, i);
-        } else if (strcmp(name, "RDPGFX_FRAMES_UNACKNOWLEDGED") == 0) {
-            s->measuredUnackedFrames = rdpgfx_stats_value_for_index(s->rdpgfx, i);
-        }
+static void update_gfx_stats_locked(MRClientSession *s, uint64_t nowNs, uint64_t frames) {
+    if (nowNs <= s->lastSampleNs || frames < s->lastCommittedFrames) return;
+    const double elapsedSec = (double)(nowNs - s->lastSampleNs) / 1e9;
+    s->measuredFps = (uint32_t)((double)(frames - s->lastCommittedFrames) / elapsedSec + 0.5);
+    s->measuredBytesPerSec = -1;
+    if (s->rdpgfx) {
+        const uint64_t bytes = mr_traffic_sample(&s->traffic, &s->activeCodecLabel);
+        if (nowNs > s->trafficStartNs)
+            s->measuredBytesPerSec = (int64_t)((double)bytes * 1e9 / (double)(nowNs - s->trafficStartNs));
+        s->trafficStartNs = nowNs;
     }
-
-    if (avc444v2Count > 0) {
-        snprintf(s->activeCodecLabel, sizeof(s->activeCodecLabel), "AVC444v2");
-    } else if (avc444Count > 0) {
-        snprintf(s->activeCodecLabel, sizeof(s->activeCodecLabel), "AVC444");
-    } else if (avc420Count > 0) {
-        snprintf(s->activeCodecLabel, sizeof(s->activeCodecLabel), "AVC420");
-    } else if (clearCount > 0 || rfxCount > 0) {
-        snprintf(s->activeCodecLabel, sizeof(s->activeCodecLabel), "Clear/RFX");
-    }
-
-    if (s->lastSampleNs == 0) {
-        s->lastSampleNs = nowNs;
-        s->lastGfxBytes = totalBytes;
-        s->hasLastGfxBytes = true;
-        return;
-    }
-
-    uint64_t elapsedNs = nowNs - s->lastSampleNs;
-    if (elapsedNs >= 500000000ULL) { /* 500 ms window */
-        double elapsedSec = (double)elapsedNs / 1e9;
-        s->measuredFps = (uint32_t)((double)s->framesInWindow / elapsedSec + 0.5);
-        if (s->hasLastGfxBytes && totalBytes >= s->lastGfxBytes) {
-            s->measuredBytesPerSec =
-                (int64_t)((double)(totalBytes - s->lastGfxBytes) / elapsedSec);
-        }
-        s->lastSampleNs = nowNs;
-        s->framesInWindow = 0;
-        s->lastGfxBytes = totalBytes;
-        s->hasLastGfxBytes = true;
-    }
+    s->lastSampleNs = nowNs;
+    s->lastCommittedFrames = frames;
 }
 
 static BOOL on_end_paint(rdpContext *context) {
@@ -435,23 +459,32 @@ static BOOL on_end_paint(rdpContext *context) {
 
     MRClientDirtyRect stackRects[MR_CLIENT_GFX_MAX_DIRTY_RECTS];
     size_t count = 0;
-    if (hwnd->ninvalid > 0 && hwnd->cinvalid) {
-        if ((size_t)hwnd->ninvalid <= MR_CLIENT_GFX_MAX_DIRTY_RECTS) {
-            for (INT32 i = 0; i < hwnd->ninvalid; i++) {
-                stackRects[count].x = hwnd->cinvalid[i].x;
-                stackRects[count].y = hwnd->cinvalid[i].y;
-                stackRects[count].width = hwnd->cinvalid[i].w;
-                stackRects[count].height = hwnd->cinvalid[i].h;
-                count++;
+    /* Compact fragmented paints before taking the staging lock. Keep the
+     * GDI bounding box fallback for pathological lists to bound CPU time. */
+    if (hwnd->ninvalid > 0 && hwnd->ninvalid <= 1024 && hwnd->cinvalid) {
+        for (INT32 i = 0; i < hwnd->ninvalid; ++i) {
+            MRClientDirtyRect r = { hwnd->cinvalid[i].x, hwnd->cinvalid[i].y,
+                                    hwnd->cinvalid[i].w, hwnd->cinvalid[i].h };
+            if (hwnd->ninvalid <= MR_CLIENT_GFX_MAX_DIRTY_RECTS) {
+                stackRects[count++] = r;
+            } else {
+                bool full = false;
+                count = mr_client_gfx_merge_dirty_rects(
+                    stackRects, count, MR_CLIENT_GFX_MAX_DIRTY_RECTS, &r, 1,
+                    (uint32_t)gdi->width, (uint32_t)gdi->height, &full);
+                if (full) break;
             }
-        } else {
-            stackRects[0].x = hwnd->invalid->x;
-            stackRects[0].y = hwnd->invalid->y;
-            stackRects[0].width = hwnd->invalid->w;
-            stackRects[0].height = hwnd->invalid->h;
-            count = 1;
         }
-    } else {
+    }
+    if (count > 0 && hwnd->ninvalid > MR_CLIENT_GFX_MAX_DIRTY_RECTS) {
+        /* Dense or overlapping damage can be cheaper as one contiguous copy. */
+        int64_t pixels = 0;
+        for (size_t i = 0; i < count; ++i)
+            pixels += (int64_t)stackRects[i].width * stackRects[i].height;
+        if (pixels >= (int64_t)hwnd->invalid->w * hwnd->invalid->h)
+            count = 0;
+    }
+    if (count == 0) {
         stackRects[0].x = hwnd->invalid->x;
         stackRects[0].y = hwnd->invalid->y;
         stackRects[0].width = hwnd->invalid->w;
@@ -471,15 +504,8 @@ static BOOL on_end_paint(rdpContext *context) {
     hwnd->invalid->null = TRUE;
     hwnd->ninvalid = 0;
 
-    if (committed) {
-        pthread_mutex_lock(&s->lock);
-        s->framesInWindow++;
-        update_gfx_stats_locked(s, monotonic_ns());
-        pthread_mutex_unlock(&s->lock);
-
-        if (s->callbacks.onFrameReady) {
-            s->callbacks.onFrameReady(s->userData);
-        }
+    if (committed && s->callbacks.onFrameReady) {
+        s->callbacks.onFrameReady(s->userData);
     }
     return TRUE;
 }
@@ -511,19 +537,22 @@ static void on_channel_connected(void *context, const ChannelConnectedEventArgs 
 
     if (strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
         RdpgfxClientContext *gfx = (RdpgfxClientContext *)e->pInterface;
-        if (mctx->common.context.gdi && gfx) {
-            gdi_graphics_pipeline_init(mctx->common.context.gdi, gfx);
+        if (mctx->common.context.gdi && gfx &&
+            gdi_graphics_pipeline_init(mctx->common.context.gdi, gfx) && gfx->SurfaceCommand) {
+            mctx->surfaceCommand = gfx->SurfaceCommand;
+            gfx->SurfaceCommand = observe_surface;
         }
         pthread_mutex_lock(&s->lock);
-        s->rdpgfx = gfx;
+        s->rdpgfx = gfx && gfx->SurfaceCommand == observe_surface ? gfx : NULL;
+        (void)mr_traffic_sample(&s->traffic, &s->activeCodecLabel);
+        s->trafficStartNs = monotonic_ns();
+        s->activeCodecLabel = "";
         pthread_mutex_unlock(&s->lock);
     } else if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) == 0) {
-        DispClientContext *disp = (DispClientContext *)e->pInterface;
         pthread_mutex_lock(&s->lock);
-        s->disp = disp;
-        if (s->connected && s->pendingResize && disp) {
-            (void)send_monitor_layout_locked(s, disp);
-        }
+        s->disp = (DispClientContext *)e->pInterface;
+        s->lastLayoutNs = 0;
+        wake_display_locked(s);
         pthread_mutex_unlock(&s->lock);
     } else if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
         mr_client_clipboard_attach(s->clipboard, (CliprdrClientContext *)e->pInterface);
@@ -539,9 +568,12 @@ static void on_channel_disconnected(void *context, const ChannelDisconnectedEven
         pthread_mutex_lock(&s->lock);
         if (s->rdpgfx == gfx) {
             s->rdpgfx = NULL;
+            s->activeCodecLabel = "";
+            s->measuredBytesPerSec = -1;
         }
         pthread_mutex_unlock(&s->lock);
         if (mctx->common.context.gdi && gfx) {
+            if (gfx->SurfaceCommand == observe_surface) gfx->SurfaceCommand = mctx->surfaceCommand;
             gdi_graphics_pipeline_uninit(mctx->common.context.gdi, gfx);
         }
     } else if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) == 0) {
@@ -575,6 +607,15 @@ static BOOL on_pre_connect(freerdp *instance) {
     return TRUE;
 }
 
+static void reset_input_locked(MRClientSession *s) {
+    s->inputQueue.head = s->inputQueue.count = 0;
+    (void)ResetEvent(s->workerWake);
+    s->displayChanged = false;
+    mr_client_input_state_reset(&s->keyState);
+    s->heldButtons = 0;
+    s->pointerX = s->pointerY = 0;
+}
+
 static BOOL on_post_connect(freerdp *instance) {
     if (!instance || !instance->context) {
         return FALSE;
@@ -594,14 +635,18 @@ static BOOL on_post_connect(freerdp *instance) {
         return FALSE;
     }
 
+    uint64_t committed = 0;
+    mr_client_gfx_get_state(s->gfx, NULL, NULL, NULL, &committed);
     pthread_mutex_lock(&s->lock);
+    reset_input_locked(s);
+    atomic_store(&s->udpReady, false);
     s->connected = true;
-    s->lastSampleNs = 0;
-    s->framesInWindow = 0;
-    s->hasLastGfxBytes = false;
+    s->lastSampleNs = monotonic_ns();
+    s->lastCommittedFrames = committed;
     s->measuredFps = 0;
     s->measuredBytesPerSec = -1;
-    s->activeCodecLabel[0] = '\0';
+    s->activeCodecLabel = "";
+    if (s->pendingResize) wake_display_locked(s);
     pthread_mutex_unlock(&s->lock);
 
     if (s->callbacks.onDesktopResized) {
@@ -621,11 +666,10 @@ static void on_post_disconnect(freerdp *instance) {
 
     pthread_mutex_lock(&s->lock);
     s->connected = false;
-    s->disp = NULL;
     s->rdpgfx = NULL;
-    mr_client_input_state_reset(&s->keyState);
+    reset_input_locked(s);
+    s->disp = NULL;
     pthread_mutex_unlock(&s->lock);
-
     gdi_free(instance);
 }
 
@@ -822,14 +866,16 @@ static bool configure_instance_settings(
     uint32_t w = 1280, h = 800;
     uint32_t scale = 100;
     pthread_mutex_lock(&s->lock);
-    mr_client_compute_target_size(mode, s->requestedWidth, s->requestedHeight, &w, &h);
-    scale = mr_client_compute_effective_scale(mode, s->requestedWidth, s->requestedHeight,
+    const uint32_t requestedWidth = s->requestedWidth;
+    const uint32_t requestedHeight = s->requestedHeight;
+    mr_client_compute_target_size(mode, requestedWidth, requestedHeight, &w, &h);
+    scale = mr_client_compute_effective_scale(mode, requestedWidth, requestedHeight,
                                               s->requestedScalePercent);
     s->pendingResize = false;
     pthread_mutex_unlock(&s->lock);
 
     client_diag_log("target display size=%ux%u scale=%u%% (requested=%ux%u)",
-                    w, h, scale, s->requestedWidth, s->requestedHeight);
+                    w, h, scale, requestedWidth, requestedHeight);
 
     if (!freerdp_settings_set_bool(settings, FreeRDP_SmartSizing, FALSE)) return false;
     if (!freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, TRUE)) return false;
@@ -889,6 +935,21 @@ static bool configure_instance_settings(
     return true;
 }
 
+/* Send only the negotiated RDP request. Keep accepting paints in flight
+ * and leave GDI enabled for peers that ignore suppression. */
+static void sync_display_output(rdpContext *context, MRDisplayOutput *output, uint64_t hiddenSinceNs) {
+    const bool suppress = hiddenSinceNs != 0;
+    if (suppress == output->suppressed) return;
+    const uint64_t now = monotonic_ns();
+    if (!mr_display_change_due(output, hiddenSinceNs, now)) return;
+    const UINT32 width = freerdp_settings_get_uint32(context->settings, FreeRDP_DesktopWidth);
+    const UINT32 height = freerdp_settings_get_uint32(context->settings, FreeRDP_DesktopHeight);
+    if (!width || !height || width > UINT16_MAX || height > UINT16_MAX) return;
+    const RECTANGLE_16 desktop = { 0, 0, (UINT16)width, (UINT16)height };
+    BOOL sent = context->update->SuppressOutput(context, suppress ? 0 : 1, &desktop);
+    mr_display_change_result(output, suppress, sent != FALSE, now);
+}
+
 static void *session_worker_main(void *arg) {
     MRClientSession *s = (MRClientSession *)arg;
     pthread_once(&g_wlog_once, configure_freerdp_wlog_once);
@@ -898,27 +959,27 @@ static void *session_worker_main(void *arg) {
     bool udpDisabled = false;
     int autoReconnectAttempts = 0;
     const int maxAutoReconnects = 3;
-    char statusBuf[96];
 
+retry_requested:
     while (!atomic_load(&s->stopRequested)) {
+        pthread_mutex_lock(&s->lock);
         bool userReconnect = atomic_exchange(&s->reconnectRequested, false);
-        if (atomic_exchange(&s->resetUdpFallback, false)) {
+        bool probeUdp = atomic_exchange(&s->resetUdpFallback, false);
+        MRClientBandwidthMode mode = (MRClientBandwidthMode)atomic_load(&s->targetMode);
+        pthread_mutex_unlock(&s->lock);
+        if (probeUdp) {
             udpDisabled = false;
             autoReconnectAttempts = 0;
         }
-        MRClientBandwidthMode mode = (MRClientBandwidthMode)atomic_load(&s->targetMode);
         if (firstAttempt) {
             emit_state(s, MR_CLIENT_STATE_CONNECTING, "Connecting…");
+        } else if (userReconnect && probeUdp) {
+            emit_state(s, MR_CLIENT_STATE_RECONNECTING, "Reconnecting…");
         } else if (userReconnect) {
             emit_state(
                 s,
                 MR_CLIENT_STATE_RECONNECTING,
                 mode == MR_CLIENT_BANDWIDTH_LOW ? "Switching to Low Bandwidth…" : "Switching to High Bandwidth…");
-        } else {
-            snprintf(statusBuf, sizeof(statusBuf),
-                     udpDisabled ? "Reconnecting over TCP (%d/%d)…" : "Reconnecting (%d/%d)…",
-                     autoReconnectAttempts, maxAutoReconnects);
-            emit_state(s, MR_CLIENT_STATE_RECONNECTING, statusBuf);
         }
         firstAttempt = false;
 
@@ -956,6 +1017,12 @@ static void *session_worker_main(void *arg) {
         }
 
         pthread_mutex_lock(&s->lock);
+        if (atomic_load(&s->stopRequested) || atomic_load(&s->reconnectRequested)) {
+            pthread_mutex_unlock(&s->lock);
+            freerdp_context_free(instance);
+            freerdp_free(instance);
+            continue;
+        }
         s->instance = instance;
         pthread_mutex_unlock(&s->lock);
 
@@ -970,6 +1037,8 @@ static void *session_worker_main(void *arg) {
 
             pthread_mutex_lock(&s->lock);
             s->instance = NULL;
+            s->connected = false;
+            reset_input_locked(s);
             pthread_mutex_unlock(&s->lock);
             freerdp_context_free(instance);
             freerdp_free(instance);
@@ -984,7 +1053,8 @@ static void *session_worker_main(void *arg) {
             if (autoReconnectAttempts > 0 && autoReconnectAttempts < maxAutoReconnects &&
                 mr_client_is_recoverable_disconnect(err, errInfo)) {
                 autoReconnectAttempts++;
-                sleep_interruptible_ms(s, 1000u * (uint32_t)autoReconnectAttempts);
+                wait_for_retry(s, 1000u * (uint32_t)autoReconnectAttempts,
+                               udpDisabled, autoReconnectAttempts, maxAutoReconnects);
                 continue;
             }
             emit_state(s, MR_CLIENT_STATE_FAILED,
@@ -995,7 +1065,11 @@ static void *session_worker_main(void *arg) {
         }
 
         uint64_t connectedAtNs = monotonic_ns();
+        MRDisplayOutput output = {0};
+        const bool canSuppress = instance->context->update->SuppressOutput &&
+            freerdp_settings_get_bool(instance->context->settings, FreeRDP_SuppressOutput);
         bool sawUdpReady = false;
+        uint64_t nextTunnelSampleNs = 0;
         client_diag_log("session connected mode=%s udp_enabled=%d",
                         mode == MR_CLIENT_BANDWIDTH_LOW ? "low" : "high",
                         udpDisabled ? 0 : 1);
@@ -1014,22 +1088,40 @@ static void *session_worker_main(void *arg) {
                 exitReason = "shall_disconnect";
                 break;
             }
-            if (!sawUdpReady && !udpDisabled &&
-                freerdp_multitransport_get_tunnel_state(
-                    instance->context, TUNNELTYPE_UDPFECR) == FREERDP_MULTITRANSPORT_TUNNEL_READY) {
-                sawUdpReady = true;
-                client_diag_log("rdpeudp tunnel ready");
+            /* Preserve the initial fallback probe. Once ready, refresh the
+             * HUD on the worker so AppKit never takes the tunnel lock. */
+            if (!udpDisabled && (!sawUdpReady || monotonic_ns() >= nextTunnelSampleNs)) {
+                const bool ready = freerdp_multitransport_get_tunnel_state(
+                    instance->context, TUNNELTYPE_UDPFECR) == FREERDP_MULTITRANSPORT_TUNNEL_READY;
+                if (ready && !sawUdpReady) {
+                    sawUdpReady = true;
+                    client_diag_log("rdpeudp tunnel ready");
+                }
+                if (sawUdpReady) {
+                    atomic_store(&s->udpReady, ready);
+                    nextTunnelSampleNs = monotonic_ns() + 250000000ULL;
+                }
             }
-            HANDLE handles[64];
-            DWORD count = freerdp_get_event_handles(instance->context, handles, 64);
-            if (count == 0) {
-                exitReason = "handles_zero";
+            HANDLE handles[MAXIMUM_WAIT_OBJECTS];
+            DWORD count = freerdp_get_event_handles(instance->context, handles, MAXIMUM_WAIT_OBJECTS);
+            if (count == 0 || count > MAXIMUM_WAIT_OBJECTS) {
+                exitReason = "invalid_handle_count";
                 break;
             }
-            DWORD waitRc = WaitForMultipleObjects(count, handles, FALSE, 100);
+            const bool canWake = count < MAXIMUM_WAIT_OBJECTS;
+            if (canWake) handles[count++] = s->workerWake;
+            DWORD waitRc = WaitForMultipleObjects(count, handles, FALSE, canWake ? 100 : 8);
             if (waitRc == WAIT_FAILED) {
                 exitReason = "wait_failed";
                 break;
+            }
+            if (atomic_load(&s->stopRequested) || atomic_load(&s->reconnectRequested))
+                continue;
+            uint64_t hiddenSinceNs = 0;
+            const bool resize = drain_input(s, &hiddenSinceNs);
+            if (!atomic_load(&s->stopRequested) && !atomic_load(&s->reconnectRequested)) {
+                if (resize) flush_resize(s);
+                if (canSuppress) sync_display_output(instance->context, &output, hiddenSinceNs);
             }
             if (!freerdp_check_event_handles(instance->context)) {
                 exitReason = "check_event_failed";
@@ -1037,6 +1129,8 @@ static void *session_worker_main(void *arg) {
             }
         }
 
+        if (atomic_load(&s->stopRequested) || atomic_load(&s->reconnectRequested))
+            release_on_worker(s);
         uint64_t uptimeSec = (monotonic_ns() - connectedAtNs) / 1000000000ULL;
         UINT32 discErr = freerdp_get_last_error(instance->context);
         UINT32 errInfo = freerdp_error_info(instance);
@@ -1048,7 +1142,6 @@ static void *session_worker_main(void *arg) {
         pthread_mutex_lock(&s->lock);
         s->instance = NULL;
         s->connected = false;
-        s->disp = NULL;
         s->rdpgfx = NULL;
         pthread_mutex_unlock(&s->lock);
 
@@ -1092,7 +1185,8 @@ static void *session_worker_main(void *arg) {
                 client_diag_log("udp tunnel dropped after %llus; falling back to TCP on reconnect",
                                 (unsigned long long)uptimeSec);
             }
-            sleep_interruptible_ms(s, autoReconnectAttempts == 1 ? 400u : 1200u);
+            wait_for_retry(s, autoReconnectAttempts == 1 ? 400u : 1200u,
+                           udpDisabled, autoReconnectAttempts, maxAutoReconnects);
             continue;
         }
 
@@ -1103,7 +1197,15 @@ static void *session_worker_main(void *arg) {
         break;
     }
 
+    /* A retry can arrive between the last failure callback and worker exit.
+     * Serialize that handoff with request_reconnect so it cannot be lost. */
+    pthread_mutex_lock(&s->lock);
+    if (!atomic_load(&s->stopRequested) && atomic_load(&s->reconnectRequested)) {
+        pthread_mutex_unlock(&s->lock);
+        goto retry_requested;
+    }
     atomic_store(&s->workerExited, true);
+    pthread_mutex_unlock(&s->lock);
     return NULL;
 }
 
@@ -1119,11 +1221,19 @@ MRClientSession *mr_client_session_create(
         free(s);
         return NULL;
     }
+    if (pthread_cond_init(&s->retryWake, NULL) != 0) {
+        pthread_mutex_destroy(&s->lock);
+        free(s);
+        return NULL;
+    }
+    s->workerWake = CreateEvent(NULL, TRUE, FALSE, NULL);
     s->gfx = mr_client_gfx_create();
-    s->clipboard = mr_client_clipboard_create();
-    if (!s->gfx || !s->clipboard) {
+    if (!config->disableClipboard) s->clipboard = mr_client_clipboard_create();
+    if (!s->workerWake || !s->gfx || (!config->disableClipboard && !s->clipboard)) {
+        if (s->workerWake) (void)CloseHandle(s->workerWake);
         mr_client_gfx_destroy(s->gfx);
         mr_client_clipboard_destroy(s->clipboard);
+        pthread_cond_destroy(&s->retryWake);
         pthread_mutex_destroy(&s->lock);
         free(s);
         return NULL;
@@ -1151,6 +1261,8 @@ MRClientSession *mr_client_session_create(
     atomic_init(&s->reconnectRequested, false);
     atomic_init(&s->workerExited, false);
     atomic_init(&s->resetUdpFallback, false);
+    atomic_init(&s->udpReady, false);
+    mr_traffic_init(&s->traffic);
     s->measuredBytesPerSec = -1;
     if (callbacks) {
         s->callbacks = *callbacks;
@@ -1177,13 +1289,13 @@ bool mr_client_session_start(MRClientSession *session) {
     return rc == 0;
 }
 
-bool mr_client_session_reconnect(MRClientSession *session) {
+static bool request_reconnect(MRClientSession *session, bool probeUdp) {
     if (!session) return false;
-    atomic_store(&session->resetUdpFallback, true);
-
     pthread_mutex_lock(&session->lock);
+    if (probeUdp) atomic_store(&session->resetUdpFallback, true);
     if (session->threadStarted && !atomic_load(&session->workerExited)) {
         atomic_store(&session->reconnectRequested, true);
+        pthread_cond_signal(&session->retryWake);
         if (session->instance && session->instance->context) {
             freerdp_abort_connect_context(session->instance->context);
         }
@@ -1201,12 +1313,17 @@ bool mr_client_session_reconnect(MRClientSession *session) {
     return mr_client_session_start(session);
 }
 
+bool mr_client_session_reconnect(MRClientSession *session) {
+    return request_reconnect(session, true);
+}
+
 void mr_client_session_disconnect(MRClientSession *session) {
     if (!session) return;
     atomic_store(&session->stopRequested, true);
     atomic_store(&session->reconnectRequested, false);
 
     pthread_mutex_lock(&session->lock);
+    pthread_cond_signal(&session->retryWake);
     if (session->instance && session->instance->context) {
         freerdp_abort_connect_context(session->instance->context);
     }
@@ -1238,8 +1355,10 @@ void mr_client_session_destroy(MRClientSession *session) {
     }
     free(session->trustedCertFingerprint);
 
+    (void)CloseHandle(session->workerWake);
     mr_client_gfx_destroy(session->gfx);
     mr_client_clipboard_destroy(session->clipboard);
+    pthread_cond_destroy(&session->retryWake);
     pthread_mutex_destroy(&session->lock);
     free(session);
 }
@@ -1250,16 +1369,7 @@ bool mr_client_session_switch_mode(MRClientSession *session, MRClientBandwidthMo
     if (prev == (int)nextMode) {
         return true;
     }
-    if (atomic_load(&session->workerExited)) {
-        return mr_client_session_reconnect(session);
-    }
-    atomic_store(&session->reconnectRequested, true);
-    pthread_mutex_lock(&session->lock);
-    if (session->instance && session->instance->context) {
-        freerdp_abort_connect_context(session->instance->context);
-    }
-    pthread_mutex_unlock(&session->lock);
-    return true;
+    return request_reconnect(session, false);
 }
 
 bool mr_client_session_request_resize(
@@ -1275,27 +1385,22 @@ bool mr_client_session_request_resize(
     session->requestedWidth = pixelWidth;
     session->requestedHeight = pixelHeight;
     session->requestedScalePercent = clampedScale;
-    DispClientContext *disp = session->connected ? session->disp : NULL;
-    if (!disp || !disp->SendMonitorLayout) {
-        session->pendingResize = true;
-        pthread_mutex_unlock(&session->lock);
-        return false;
-    }
-    UINT rc = send_monitor_layout_locked(session, disp);
+    session->pendingResize = true;
+    wake_display_locked(session);
     pthread_mutex_unlock(&session->lock);
-    return rc == CHANNEL_RC_OK;
+    return true;
 }
 
-bool mr_client_session_consume_frame(
+MRClientGfxResult mr_client_session_try_consume_frame(
     MRClientSession *session,
     uint64_t lastRenderedGeneration,
     MRClientGfxConsumeFn consumer,
     void *consumerUserData) {
-    if (!session) return false;
-    return mr_client_gfx_consume(session->gfx, lastRenderedGeneration, consumer, consumerUserData);
+    if (!session) return MR_GFX_IDLE;
+    return mr_client_gfx_try_consume(session->gfx, lastRenderedGeneration, consumer, consumerUserData);
 }
 
-static bool send_scancode_locked(void *ctx, uint8_t scancode, bool extended, bool isDown) {
+static bool send_scancode_on_worker(void *ctx, uint8_t scancode, bool extended, bool isDown) {
     MRClientSession *s = (MRClientSession *)ctx;
     if (!s || !s->connected || !s->instance || !s->instance->context || !s->instance->context->input) {
         return false;
@@ -1307,43 +1412,31 @@ static bool send_scancode_locked(void *ctx, uint8_t scancode, bool extended, boo
     return freerdp_input_send_keyboard_event(s->instance->context->input, flags, scancode) ? true : false;
 }
 
-bool mr_client_session_send_key(MRClientSession *session, uint16_t macKeyCode, bool isDown) {
+static bool move_on_worker(MRClientSession *session, uint16_t x, uint16_t y) {
     if (!session) return false;
-    pthread_mutex_lock(&session->lock);
-    bool ok = mr_client_input_handle_key(&session->keyState, macKeyCode, isDown,
-                                         send_scancode_locked, session);
-    pthread_mutex_unlock(&session->lock);
-    return ok;
-}
-
-void mr_client_session_release_all_keys(MRClientSession *session) {
-    if (!session) return;
-    pthread_mutex_lock(&session->lock);
-    (void)mr_client_input_release_all(&session->keyState, send_scancode_locked, session);
-    pthread_mutex_unlock(&session->lock);
-}
-
-bool mr_client_session_send_mouse_move(MRClientSession *session, uint16_t x, uint16_t y) {
-    if (!session) return false;
-    pthread_mutex_lock(&session->lock);
     bool ok = false;
     if (session->connected && session->instance && session->instance->context &&
         session->instance->context->input) {
         ok = freerdp_input_send_mouse_event(
             session->instance->context->input, PTR_FLAGS_MOVE, x, y) ? true : false;
+        if (ok) {
+            session->pointerX = x;
+            session->pointerY = y;
+        }
     }
-    pthread_mutex_unlock(&session->lock);
     return ok;
 }
 
-bool mr_client_session_send_mouse_button(
+static bool button_on_worker(
     MRClientSession *session,
     uint8_t button,
     bool isDown,
     uint16_t x,
     uint16_t y) {
-    if (!session) return false;
-    pthread_mutex_lock(&session->lock);
+    if (button > 4) return false;
+    const uint8_t bit = (uint8_t)(1u << button);
+    /* A physical up can arrive after focus loss already ended this drag. */
+    if (!isDown && !(session->heldButtons & bit)) return true;
     bool ok = false;
     if (session->connected && session->instance && session->instance->context &&
         session->instance->context->input) {
@@ -1359,42 +1452,161 @@ bool mr_client_session_send_mouse_button(
             flags |= (button == 3) ? PTR_XFLAGS_BUTTON1 : PTR_XFLAGS_BUTTON2;
             ok = freerdp_input_send_extended_mouse_event(input, flags, x, y) ? true : false;
         }
+        if (ok) {
+            if (isDown) session->heldButtons |= bit;
+            else session->heldButtons &= (uint8_t)~bit;
+            session->pointerX = x;
+            session->pointerY = y;
+        }
     }
-    pthread_mutex_unlock(&session->lock);
     return ok;
 }
 
-bool mr_client_session_send_wheel(
+static void release_on_worker(MRClientSession *session) {
+    if (!session) return;
+    /* End drags at the last transmitted point while modifiers still apply. */
+    for (uint8_t button = 0; button < 5 && session->heldButtons; button++) {
+        (void)button_on_worker(session, button, false, session->pointerX, session->pointerY);
+    }
+    (void)mr_client_input_release_all(&session->keyState, send_scancode_on_worker, session);
+}
+
+static bool wheel_on_worker(
     MRClientSession *session,
     int32_t deltaY,
     int32_t deltaX,
     uint16_t x,
     uint16_t y) {
     if (!session) return false;
-    pthread_mutex_lock(&session->lock);
     bool ok = true;
     if (session->connected && session->instance && session->instance->context &&
         session->instance->context->input) {
         rdpInput *input = session->instance->context->input;
-        if (deltaY != 0) {
-            int32_t mag = deltaY < 0 ? -deltaY : deltaY;
-            if (mag > 0xFF) mag = 0xFF;
-            UINT16 flags = PTR_FLAGS_WHEEL | (UINT16)(mag & WheelRotationMask);
-            if (deltaY < 0) flags |= PTR_FLAGS_WHEEL_NEGATIVE;
-            ok = freerdp_input_send_mouse_event(input, flags, x, y) ? ok : false;
-        }
-        if (deltaX != 0) {
-            int32_t mag = deltaX < 0 ? -deltaX : deltaX;
-            if (mag > 0xFF) mag = 0xFF;
-            UINT16 flags = PTR_FLAGS_HWHEEL | (UINT16)(mag & WheelRotationMask);
-            if (deltaX < 0) flags |= PTR_FLAGS_WHEEL_NEGATIVE;
-            ok = freerdp_input_send_mouse_event(input, flags, x, y) ? ok : false;
+        const int32_t deltas[] = { deltaY, deltaX };
+        const UINT16 axes[] = { PTR_FLAGS_WHEEL, PTR_FLAGS_HWHEEL };
+        for (size_t axis = 0; axis < 2 && ok; axis++) {
+            uint16_t rotations[MR_WHEEL_MAX_PACKETS];
+            size_t count = mr_client_wheel_rotations(deltas[axis], rotations);
+            for (size_t i = 0; i < count; i++) {
+                if (!freerdp_input_send_mouse_event(input, axes[axis] | rotations[i], x, y)) {
+                    ok = false;
+                    break;
+                }
+            }
         }
     } else {
         ok = false;
     }
-    pthread_mutex_unlock(&session->lock);
     return ok;
+}
+
+void mr_client_session_set_visible(MRClientSession *s, bool visible) {
+    if (!s) return;
+    pthread_mutex_lock(&s->lock);
+    const bool wasVisible = s->hiddenSinceNs == 0;
+    if (wasVisible != visible) {
+        s->hiddenSinceNs = visible ? 0 : monotonic_ns();
+        wake_display_locked(s);
+    }
+    pthread_mutex_unlock(&s->lock);
+}
+
+static bool drain_input(MRClientSession *s, uint64_t *hiddenSinceNs) {
+    bool resize = false;
+    /* A queued tail keeps workerWake signaled for the next batch. */
+    for (unsigned i = 0; i < 32; ++i) {
+        MRInputEvent event;
+        pthread_mutex_lock(&s->lock);
+        *hiddenSinceNs = s->hiddenSinceNs;
+        const bool changed = s->displayChanged;
+        if (changed && s->pendingResize) resize = true;
+        s->displayChanged = false;
+        const bool popped = s->connected && !atomic_load(&s->stopRequested) &&
+            !atomic_load(&s->reconnectRequested) && mr_input_pop(&s->inputQueue, &event);
+        const bool more = s->inputQueue.count != 0;
+        if ((changed || popped) && !more) (void)ResetEvent(s->workerWake);
+        pthread_mutex_unlock(&s->lock);
+        if (!popped) break;
+
+        switch (event.kind) {
+            case MR_INPUT_HOVER:
+            case MR_INPUT_MOVE:
+                if (event.recenter && !move_on_worker(s, event.centerX, event.centerY)) break;
+                (void)move_on_worker(s, event.x, event.y);
+                break;
+            case MR_INPUT_BUTTON:
+                (void)button_on_worker(s, (uint8_t)event.code, event.down, event.x, event.y);
+                break;
+            case MR_INPUT_WHEEL:
+                (void)wheel_on_worker(s, event.deltaY, event.deltaX, event.x, event.y);
+                break;
+            case MR_INPUT_KEY:
+                (void)mr_client_input_handle_key(&s->keyState, event.code, event.down,
+                                                  send_scancode_on_worker, s);
+                break;
+            case MR_INPUT_RELEASE_KEYS:
+                (void)mr_client_input_release_all(&s->keyState, send_scancode_on_worker, s);
+                break;
+            case MR_INPUT_RELEASE_ALL:
+                release_on_worker(s);
+                break;
+        }
+        /* A producer that arrives after the last pop signals a fresh turn. */
+        if (!more) break;
+    }
+    return resize;
+}
+
+static bool enqueue_input(MRClientSession *s, MRInputEvent event) {
+    if (!s) return false;
+    pthread_mutex_lock(&s->lock);
+    bool ok = s->connected && !atomic_load(&s->stopRequested) &&
+              !atomic_load(&s->reconnectRequested);
+    /* Set and reset under the same mutex to avoid losing the last wakeup. */
+    if (ok && !s->inputQueue.count) ok = SetEvent(s->workerWake) != FALSE;
+    if (ok) ok = mr_input_push(&s->inputQueue, event);
+    pthread_mutex_unlock(&s->lock);
+    return ok;
+}
+
+bool mr_client_session_send_key(MRClientSession *s, uint16_t code, bool down) {
+    if (!mr_client_input_map_keycode(code).valid) return false;
+    return enqueue_input(s, (MRInputEvent){ .kind = MR_INPUT_KEY, .code = code, .down = down });
+}
+
+void mr_client_session_release_all_keys(MRClientSession *s) {
+    (void)enqueue_input(s, (MRInputEvent){ .kind = MR_INPUT_RELEASE_KEYS });
+}
+
+void mr_client_session_release_input(MRClientSession *s) {
+    (void)enqueue_input(s, (MRInputEvent){ .kind = MR_INPUT_RELEASE_ALL });
+}
+
+bool mr_client_session_send_hover(MRClientSession *s, uint16_t x, uint16_t y) {
+    return enqueue_input(s, (MRInputEvent){ .kind = MR_INPUT_HOVER, .x = x, .y = y });
+}
+
+bool mr_client_session_send_mouse_move(MRClientSession *s, uint16_t x, uint16_t y) {
+    return enqueue_input(s, (MRInputEvent){ .kind = MR_INPUT_MOVE, .x = x, .y = y });
+}
+
+bool mr_client_session_send_recentered_move(MRClientSession *s, uint16_t centerX,
+                                            uint16_t centerY, uint16_t x, uint16_t y) {
+    return enqueue_input(s, (MRInputEvent){ .kind = MR_INPUT_MOVE, .x = x, .y = y,
+                                           .recenter = true, .centerX = centerX, .centerY = centerY });
+}
+
+bool mr_client_session_send_mouse_button(
+    MRClientSession *s, uint8_t button, bool down, uint16_t x, uint16_t y) {
+    if (button > 4) return false;
+    return enqueue_input(s, (MRInputEvent){ .kind = MR_INPUT_BUTTON, .code = button,
+                                           .down = down, .x = x, .y = y });
+}
+
+bool mr_client_session_send_wheel(
+    MRClientSession *s, int32_t dy, int32_t dx, uint16_t x, uint16_t y) {
+    return enqueue_input(s, (MRInputEvent){ .kind = MR_INPUT_WHEEL, .deltaY = dy, .deltaX = dx,
+                                           .x = x, .y = y });
 }
 
 void mr_client_session_poll_clipboard(MRClientSession *session) {
@@ -1402,34 +1614,24 @@ void mr_client_session_poll_clipboard(MRClientSession *session) {
     mr_client_clipboard_sync_local(session->clipboard);
 }
 
-void mr_client_session_get_telemetry(MRClientSession *session, MRClientTelemetry *out) {
-    if (!out) return;
+bool mr_client_session_try_get_telemetry(MRClientSession *session, MRClientTelemetry *out) {
+    MRClientGfxSnapshot snapshot;
+    if (!session || !out || !mr_client_gfx_try_snapshot(session->gfx, &snapshot)) return false;
+    if (pthread_mutex_trylock(&session->lock) != 0) return false;
     memset(out, 0, sizeof(*out));
     out->bytesPerSec = -1;
-    out->rttMs = -1;
-    out->presentP95Ms = -1;
-    if (!session) return;
-
-    uint32_t w = 0, h = 0;
-    mr_client_gfx_get_state(session->gfx, &w, &h, NULL, NULL);
-    out->width = w;
-    out->height = h;
-    out->presentP95Ms = mr_client_gfx_p95_present_ms(session->gfx);
+    uint64_t sampledAt = monotonic_ns();
+    out->width = snapshot.width;
+    out->height = snapshot.height;
     out->mode = (MRClientBandwidthMode)atomic_load(&session->targetMode);
 
-    pthread_mutex_lock(&session->lock);
     if (session->connected) {
-        update_gfx_stats_locked(session, monotonic_ns());
+        update_gfx_stats_locked(session, sampledAt, snapshot.framesCommitted);
         out->fps = session->measuredFps;
         out->bytesPerSec = session->measuredBytesPerSec;
-        out->unackedFrames = session->measuredUnackedFrames;
         snprintf(out->codecLabel, sizeof(out->codecLabel), "%s", session->activeCodecLabel);
-        if (session->instance && session->instance->context) {
-            out->transportUdpReady =
-                (freerdp_multitransport_get_tunnel_state(
-                     session->instance->context, TUNNELTYPE_UDPFECR) ==
-                 FREERDP_MULTITRANSPORT_TUNNEL_READY);
-        }
+        out->transportUdpReady = atomic_load(&session->udpReady);
     }
     pthread_mutex_unlock(&session->lock);
+    return true;
 }

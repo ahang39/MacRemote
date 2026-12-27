@@ -157,6 +157,7 @@
 "hud.hidpi.help" = "Toggle native Retina HiDPI vs 1x logical scaling";
 "hud.miniStats.expandHelp" = "Click to expand/collapse codec details · ⌃⌥I to hide";
 "hud.miniStats.help" = "Toggle corner performance badge (⌃⌥I)";
+"hud.presentation.help" = "FPS counts remote updates shown in the last second. Metal P95 measures local time from frame staging to display. Network delay is excluded. The rate counts encoded graphics only.";
 "hud.pin.help" = "Pin or auto-hide top toolbar (⌃⌥H)";
 "hud.reveal.help" = "Hover top edge or press ⌃⌥H to show toolbar";
 "permission.banner.enable" = "Enable";
@@ -213,6 +214,7 @@
 "session.scope.thisDevice" = "This device";
 "session.serverStopped" = "Server stopped";
 "session.status.connected" = "Connected";
+"session.status.waitingFrame" = "Waiting for the remote desktop…";
 "session.status.connecting" = "Connecting…";
 "session.status.disconnected" = "Disconnected";
 "session.status.initFailed" = "Initialization failed";

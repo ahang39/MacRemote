@@ -26,6 +26,7 @@ typedef void (*MRClientGfxConsumeFn)(
     uint32_t height,
     uint32_t strideBytes,
     uint64_t generation,
+    uint64_t commitUptimeNs, /* Latest staged paint, captured under the same lock as pixels. */
     bool fullRedraw,
     const MRClientDirtyRect *rects,
     size_t rectCount,
@@ -48,10 +49,16 @@ bool mr_client_gfx_commit_dirty(
     const MRClientDirtyRect *rects,
     size_t rectCount);
 
-/* Atomically consume accumulated dirty rects under the buffer lock and invoke
- * consumer synchronously (keeping pixel memory valid for the callback duration).
- * Returns true if a frame/dirty update was consumed. */
-bool mr_client_gfx_consume(
+typedef enum {
+    MR_GFX_IDLE,
+    MR_GFX_CONSUMED,
+    MR_GFX_BUSY
+} MRClientGfxResult;
+
+/* Never wait for a paint or resize. BUSY preserves damage for a later attempt.
+ * Pixels and rects stay valid only during the synchronous callback. Do not
+ * call blocking buffer APIs from the callback. */
+MRClientGfxResult mr_client_gfx_try_consume(
     MRClientGfxBuffer *gfx,
     uint64_t lastRenderedGeneration,
     MRClientGfxConsumeFn consumer,
@@ -65,8 +72,13 @@ void mr_client_gfx_get_state(
     uint64_t *outGeneration,
     uint64_t *outFramesCommitted);
 
-/* Real measured P95 commit-to-Metal-consume latency in milliseconds (-1 if no samples). */
-int32_t mr_client_gfx_p95_present_ms(MRClientGfxBuffer *gfx);
+typedef struct {
+    uint32_t width, height;
+    uint64_t framesCommitted;
+} MRClientGfxSnapshot;
+
+/* Skip a busy sample without disturbing the last displayed values. */
+bool mr_client_gfx_try_snapshot(MRClientGfxBuffer *gfx, MRClientGfxSnapshot *out);
 
 /* Helper exposed for unit testing rectangle clamping and merging. */
 size_t mr_client_gfx_merge_dirty_rects(

@@ -2,10 +2,50 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import IOKit.hidsystem
+
+/// Suppress only identical hover coordinates during a short burst. A new
+/// position never waits for a timer, and a failed send remains retryable.
+struct PointerMotionFilter {
+    private var last: (x: UInt16, y: UInt16, timestamp: TimeInterval)?
+
+    mutating func forward(x: UInt16, y: UInt16, timestamp: TimeInterval,
+                          send: () -> Bool) {
+        if let last, last.x == x, last.y == y, timestamp >= last.timestamp,
+           timestamp - last.timestamp < 1.0 / 60.0 {
+            return
+        }
+        last = send() ? (x, y, timestamp) : nil
+    }
+}
+
+func quartzWindowCenter(_ frame: CGRect, primaryTop: CGFloat) -> CGPoint {
+    // All displays share the primary display's top-left Quartz origin.
+    CGPoint(x: frame.midX, y: primaryTop - frame.midY)
+}
+
+/// Carry fractional trackpad motion between events without mixing axes.
+struct WheelAccumulator {
+    private var remainder = 0.0
+
+    mutating func consume(_ delta: Double, precise: Bool) -> Int32 {
+        guard delta.isFinite else { return 0 }
+        let scaled = delta * (precise ? 2.5 : 30.0) + (precise ? remainder : 0)
+        let bounded = max(-960.0, min(960.0, scaled))
+        let units = bounded.rounded(.toNearestOrEven)
+        remainder = precise ? bounded - units : 0
+        return Int32(units)
+    }
+}
 
 /// Converts relative mouse deltas into bounded RDP absolute cursor coordinates using
 /// center-anchor recentering so 3D camera rotation never stalls at screen edges.
 struct GamePointerAnchorEngine {
+    struct Motion {
+        let center: (UInt16, UInt16)?
+        let target: (UInt16, UInt16)
+    }
+
     private(set) var remoteWidth: Int
     private(set) var remoteHeight: Int
     private(set) var cursorX: Double
@@ -31,14 +71,11 @@ struct GamePointerAnchorEngine {
         cursorY = Double(remoteHeight) / 2.0
     }
 
-    /// Returns 1 or 2 absolute coordinates to emit. When approaching an edge,
-    /// emits a recenter jump first followed by the offset delta from center.
-    mutating func applyDelta(dx: Double, dy: Double) -> [(UInt16, UInt16)] {
+    /// A rejected move must not change the coordinates of the next click.
+    mutating func forwardDelta(dx: Double, dy: Double, send: (Motion) -> Bool) {
         let sdx = dx * sensitivity
         let sdy = dy * sensitivity
-        if sdx == 0 && sdy == 0 {
-            return []
-        }
+        guard sdx.isFinite, sdy.isFinite, sdx != 0 || sdy != 0 else { return }
 
         let nextX = cursorX + sdx
         let nextY = cursorY + sdy
@@ -48,22 +85,20 @@ struct GamePointerAnchorEngine {
         let minY = min(edgeMargin, Double(remoteHeight) * 0.25)
         let maxY = Double(remoteHeight - 1) - minY
 
-        if nextX < minX || nextX > maxX || nextY < minY || nextY > maxY {
-            let cx = Double(remoteWidth) / 2.0
-            let cy = Double(remoteHeight) / 2.0
-            let afterX = min(max(cx + sdx, 0.0), Double(remoteWidth - 1))
-            let afterY = min(max(cy + sdy, 0.0), Double(remoteHeight - 1))
-            cursorX = afterX
-            cursorY = afterY
-            return [
-                (UInt16(cx.rounded()), UInt16(cy.rounded())),
-                (UInt16(afterX.rounded()), UInt16(afterY.rounded())),
-            ]
+        let crossesEdge = nextX < minX || nextX > maxX || nextY < minY || nextY > maxY
+        let cx = Double(remoteWidth) / 2.0
+        let cy = Double(remoteHeight) / 2.0
+        let x = crossesEdge ? min(max(cx + sdx, 0), Double(remoteWidth - 1)) : nextX
+        let y = crossesEdge ? min(max(cy + sdy, 0), Double(remoteHeight - 1)) : nextY
+        let target = (UInt16(x.rounded()), UInt16(y.rounded()))
+        // Accumulate subpixel motion locally until a coordinate changes.
+        if crossesEdge || target != currentPoint {
+            let motion = Motion(center: crossesEdge ? (UInt16(cx.rounded()), UInt16(cy.rounded())) : nil,
+                                target: target)
+            guard send(motion) else { return }
         }
-
-        cursorX = nextX
-        cursorY = nextY
-        return [(UInt16(nextX.rounded()), UInt16(nextY.rounded()))]
+        cursorX = x
+        cursorY = y
     }
 
     var currentPoint: (UInt16, UInt16) {
@@ -141,16 +176,45 @@ struct MacToWindowsShortcutMapper {
 
     private var commandDownKeyCode: UInt16?
     private var commandForwardedAsWin = false
-    private var physicalControlDown = false
+    private var heldModifiers: Set<UInt16> = []
+    private var physicalLeftControlDown: Bool { heldModifiers.contains(Self.leftControlKeyCode) }
     private var syntheticControlDown = false
-    private var translatedKeysDown: Set<UInt16> = []
+    private var commandShortcutKey: UInt16?
 
     mutating func reset() {
         commandDownKeyCode = nil
         commandForwardedAsWin = false
-        physicalControlDown = false
+        heldModifiers.removeAll()
         syntheticControlDown = false
-        translatedKeysDown.removeAll()
+        commandShortcutKey = nil
+    }
+
+    // A handled key equivalent can reach us without its matching keyUp.
+    // Release the shortcut before changing its modifier or ending the chord.
+    private mutating func finishShortcut() -> [(UInt16, Bool)] {
+        var events: [(UInt16, Bool)] = []
+        if let key = commandShortcutKey {
+            events.append((key, false))
+            commandShortcutKey = nil
+        }
+        if syntheticControlDown {
+            if !physicalLeftControlDown { events.append((Self.leftControlKeyCode, false)) }
+            syntheticControlDown = false
+        }
+        return events
+    }
+
+    // The event's device bits survive a focus change that reset our history.
+    // Synthetic events may carry only the aggregate flag.
+    private mutating func modifierDown(_ code: UInt16, flags: NSEvent.ModifierFlags,
+                                       aggregate: NSEvent.ModifierFlags,
+                                       left: UInt16, masks: (UInt, UInt)) -> Bool {
+        let sides = flags.rawValue & (masks.0 | masks.1)
+        let down = flags.contains(aggregate) && (sides == 0
+            ? !heldModifiers.contains(code)
+            : sides & (code == left ? masks.0 : masks.1) != 0)
+        if down { heldModifiers.insert(code) } else { heldModifiers.remove(code) }
+        return down
     }
 
     mutating func handleFlagsChanged(
@@ -160,32 +224,24 @@ struct MacToWindowsShortcutMapper {
     ) -> [(UInt16, Bool)] {
         switch keyCode {
         case 0x3B, 0x3E:
-            let down = flags.contains(.control)
-            physicalControlDown = down
-            if !down && syntheticControlDown {
-                return []
-            }
+            let down = modifierDown(keyCode, flags: flags, aggregate: .control, left: Self.leftControlKeyCode,
+                                    masks: (UInt(NX_DEVICELCTLKEYMASK), UInt(NX_DEVICERCTLKEYMASK)))
+            if keyCode == Self.leftControlKeyCode && syntheticControlDown { return [] }
             return [(keyCode, down)]
 
         case 0x37, 0x36:
             let down = flags.contains(.command)
             if !remapEnabled {
-                commandDownKeyCode = down ? keyCode : nil
-                commandForwardedAsWin = down
-                return [(keyCode, down)]
+                return [(keyCode, modifierDown(keyCode, flags: flags, aggregate: .command, left: 0x37,
+                                               masks: (UInt(NX_DEVICELCMDKEYMASK), UInt(NX_DEVICERCMDKEYMASK))))]
             }
             if down {
-                commandDownKeyCode = keyCode
-                commandForwardedAsWin = false
+                if commandDownKeyCode == nil { commandDownKeyCode = keyCode }
                 return []
             } else {
-                var events: [(UInt16, Bool)] = []
+                var events = finishShortcut()
                 if commandForwardedAsWin, let winCode = commandDownKeyCode {
                     events.append((winCode, false))
-                }
-                if syntheticControlDown && !physicalControlDown {
-                    events.append((Self.leftControlKeyCode, false))
-                    syntheticControlDown = false
                 }
                 commandDownKeyCode = nil
                 commandForwardedAsWin = false
@@ -193,9 +249,11 @@ struct MacToWindowsShortcutMapper {
             }
 
         case 0x38, 0x3C:
-            return [(keyCode, flags.contains(.shift))]
+            return [(keyCode, modifierDown(keyCode, flags: flags, aggregate: .shift, left: 0x38,
+                                           masks: (UInt(NX_DEVICELSHIFTKEYMASK), UInt(NX_DEVICERSHIFTKEYMASK))))]
         case 0x3A, 0x3D:
-            return [(keyCode, flags.contains(.option))]
+            return [(keyCode, modifierDown(keyCode, flags: flags, aggregate: .option, left: 0x3A,
+                                           masks: (UInt(NX_DEVICELALTKEYMASK), UInt(NX_DEVICERALTKEYMASK))))]
         case 0x39:
             return [(keyCode, flags.contains(.capsLock))]
         default:
@@ -216,44 +274,35 @@ struct MacToWindowsShortcutMapper {
         let hasCtrl = flags.contains(.control)
         let hasOpt = flags.contains(.option)
 
-        if hasCmd && !hasCtrl && !hasOpt && Self.macCommandToCtrlKeys.contains(keyCode) {
-            var events: [(UInt16, Bool)] = []
+        let translate = hasCmd && !hasCtrl && !hasOpt && Self.macCommandToCtrlKeys.contains(keyCode)
+        var events: [(UInt16, Bool)] = []
+        if let previous = commandShortcutKey,
+           previous != keyCode || translate != syntheticControlDown || !hasCmd {
+            events = finishShortcut()
+        }
+        if hasCmd { commandShortcutKey = keyCode }
+        if translate {
             if commandForwardedAsWin, let winCode = commandDownKeyCode {
                 events.append((winCode, false))
                 commandForwardedAsWin = false
             }
-            if !physicalControlDown && !syntheticControlDown {
+            if !physicalLeftControlDown && !syntheticControlDown {
                 events.append((Self.leftControlKeyCode, true))
                 syntheticControlDown = true
             }
-            translatedKeysDown.insert(keyCode)
-            events.append((keyCode, true))
-            return events
-        }
-
-        // Other Command combos (e.g. Cmd+E Explorer, Cmd+D Desktop) lazily forward LWin.
-        if hasCmd && !commandForwardedAsWin {
+        } else if hasCmd && !commandForwardedAsWin {
             let winCode = commandDownKeyCode ?? 0x37
             commandDownKeyCode = winCode
             commandForwardedAsWin = true
-            return [(winCode, true), (keyCode, true)]
+            events.append((winCode, true))
         }
 
-        return [(keyCode, true)]
+        events.append((keyCode, true))
+        return events
     }
 
     mutating func handleKeyUp(keyCode: UInt16, remapEnabled: Bool) -> [(UInt16, Bool)] {
-        if translatedKeysDown.remove(keyCode) != nil {
-            var events: [(UInt16, Bool)] = [(keyCode, false)]
-            if translatedKeysDown.isEmpty && syntheticControlDown && !physicalControlDown {
-                events.append((Self.leftControlKeyCode, false))
-                syntheticControlDown = false
-            }
-            return events
-        }
-        if !remapEnabled {
-            return [(keyCode, false)]
-        }
+        if remapEnabled && commandShortcutKey == keyCode { return finishShortcut() }
         return [(keyCode, false)]
     }
 }
@@ -271,16 +320,16 @@ final class GameInputController: ObservableObject {
     private var runLoopSource: CFRunLoopSource?
     private weak var targetWindow: NSWindow?
     private var onForwardKey: ((UInt16, Bool) -> Void)?
-    private var onToggleRequested: (() -> Void)?
+    private var beforeToggle: (() -> Void)?
 
     func configure(
         window: NSWindow,
         onForwardKey: @escaping (UInt16, Bool) -> Void,
-        onToggleRequested: @escaping () -> Void
+        beforeToggle: @escaping () -> Void
     ) {
         self.targetWindow = window
         self.onForwardKey = onForwardKey
-        self.onToggleRequested = onToggleRequested
+        self.beforeToggle = beforeToggle
     }
 
     func updateRemoteDimensions(width: Int, height: Int) {
@@ -288,6 +337,7 @@ final class GameInputController: ObservableObject {
     }
 
     func toggleGameMode() {
+        beforeToggle?()
         if isPointerLocked {
             deactivate()
         } else {
@@ -298,19 +348,13 @@ final class GameInputController: ObservableObject {
     func activate() {
         guard !isPointerLocked else { return }
 
-        if let window = targetWindow, let screen = window.screen ?? NSScreen.main {
-            let winFrame = window.frame
-            let centerCocoa = CGPoint(x: winFrame.midX, y: winFrame.midY)
-            // Convert AppKit bottom-left coordinates to Quartz top-left coordinates.
-            let screenHeight = screen.frame.maxY
-            let centerQuartz = CGPoint(x: centerCocoa.x, y: screenHeight - centerCocoa.y)
-            CGWarpMouseCursorPosition(centerQuartz)
+        if let window = targetWindow, let primary = NSScreen.screens.first {
+            CGWarpMouseCursorPosition(quartzWindowCenter(window.frame, primaryTop: primary.frame.maxY))
         }
 
-        CGAssociateMouseAndMouseCursorPosition(boolean_t(0))
+        guard CGAssociateMouseAndMouseCursorPosition(boolean_t(0)) == .success else { return }
         pointerDisassociated = true
-        if !cursorHidden {
-            CGDisplayHideCursor(CGMainDisplayID())
+        if !cursorHidden, CGDisplayHideCursor(CGMainDisplayID()) == .success {
             cursorHidden = true
         }
         anchorEngine.recenter()
@@ -331,8 +375,8 @@ final class GameInputController: ObservableObject {
         }
     }
 
-    func consumeRelativeDelta(dx: Double, dy: Double) -> [(UInt16, UInt16)] {
-        anchorEngine.applyDelta(dx: dx, dy: dy)
+    func forwardRelativeDelta(dx: Double, dy: Double, send: (GamePointerAnchorEngine.Motion) -> Bool) {
+        anchorEngine.forwardDelta(dx: dx, dy: dy, send: send)
     }
 
     var lockedCursorPoint: (UInt16, UInt16) {
@@ -413,7 +457,7 @@ final class GameInputController: ObservableObject {
             // Local toggle Ctrl+Opt+G exits lock cleanly.
             if isDown && keyCode == 0x05 &&
                 flags.contains(.maskControl) && flags.contains(.maskAlternate) && !flags.contains(.maskCommand) {
-                self.onToggleRequested?()
+                self.toggleGameMode()
                 return nil
             }
 

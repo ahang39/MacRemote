@@ -65,13 +65,10 @@ typedef struct {
     uint32_t width;
     uint32_t height;
     uint32_t fps;
-    int64_t bytesPerSec;       /* -1 if unavailable */
-    int32_t rttMs;             /* -1 if unavailable (never fabricated) */
-    int32_t presentP95Ms;      /* Real commit-to-Metal-present P95 ms (-1 if no samples) */
-    uint64_t unackedFrames;    /* RDPGFX_FRAMES_UNACKNOWLEDGED from FreeRDP stats */
+    int64_t bytesPerSec;       /* Encoded graphics payload only, -1 if unavailable */
     bool transportUdpReady;
     MRClientBandwidthMode mode;
-    char codecLabel[32];       /* "AVC444v2", "AVC420", "Clear/RFX", or "" */
+    char codecLabel[32];       /* Dominant codec by payload in last nonempty interval */
 } MRClientTelemetry;
 
 typedef enum {
@@ -131,30 +128,39 @@ void mr_client_session_destroy(MRClientSession *session);
 bool mr_client_session_start(MRClientSession *session);
 void mr_client_session_disconnect(MRClientSession *session);
 
+/* Worker requests display suppression only after sustained occlusion. */
+void mr_client_session_set_visible(MRClientSession *session, bool visible);
+
 /* Reconnect after a drop or failure (re-enables UDP transport probe). */
 bool mr_client_session_reconnect(MRClientSession *session);
 
 /* Live switch between High Bandwidth and Low Bandwidth modes via fast reconnect. */
 bool mr_client_session_switch_mode(MRClientSession *session, MRClientBandwidthMode nextMode);
 
-/* Send dynamic resolution request via disp channel. */
+/* True accepts the latest size for negotiation or a worker DISP write, not delivery. */
 bool mr_client_session_request_resize(
     MRClientSession *session,
     uint32_t pixelWidth,
     uint32_t pixelHeight,
     uint32_t scalePercent);
 
-/* Consume dirty pixels into caller's Metal texture. */
-bool mr_client_session_consume_frame(
+/* Retry MR_GFX_BUSY on a later UI turn, even if no new paint arrives. */
+MRClientGfxResult mr_client_session_try_consume_frame(
     MRClientSession *session,
     uint64_t lastRenderedGeneration,
     MRClientGfxConsumeFn consumer,
     void *consumerUserData);
 
-/* Input dispatchers (thread-safe). */
+/* Thread-safe. Success means accepted for the current connection's worker.
+ * Only consecutive absolute hover events may replace one another. */
 bool mr_client_session_send_key(MRClientSession *session, uint16_t macKeyCode, bool isDown);
 void mr_client_session_release_all_keys(MRClientSession *session);
+void mr_client_session_release_input(MRClientSession *session);
+bool mr_client_session_send_hover(MRClientSession *session, uint16_t x, uint16_t y);
 bool mr_client_session_send_mouse_move(MRClientSession *session, uint16_t x, uint16_t y);
+/* Accept the pointer-lock center and target together or reject both. */
+bool mr_client_session_send_recentered_move(MRClientSession *session, uint16_t centerX,
+                                            uint16_t centerY, uint16_t x, uint16_t y);
 bool mr_client_session_send_mouse_button(
     MRClientSession *session,
     uint8_t button, /* 0=left, 1=right, 2=middle, 3=x1, 4=x2 */
@@ -171,8 +177,8 @@ bool mr_client_session_send_wheel(
 /* Poll local macOS clipboard changes (safe to call on a periodic timer or window focus). */
 void mr_client_session_poll_clipboard(MRClientSession *session);
 
-/* Snapshot real-time session telemetry without fabricating missing metrics. */
-void mr_client_session_get_telemetry(MRClientSession *session, MRClientTelemetry *out);
+/* False when busy. Keep the prior sample until the next timer tick. */
+bool mr_client_session_try_get_telemetry(MRClientSession *session, MRClientTelemetry *out);
 
 #ifdef __cplusplus
 }

@@ -157,6 +157,7 @@
 "hud.hidpi.help" = "Zwischen nativem Retina HiDPI und 1x logischer Skalierung wechseln";
 "hud.miniStats.expandHelp" = "Klicken zum Ein-/Ausblenden der Codec-Details · ⌃⌥I zum Ausblenden";
 "hud.miniStats.help" = "Leistungsanzeige in der Ecke umschalten (⌃⌥I)";
+"hud.presentation.help" = "FPS zählt die in der letzten Sekunde angezeigten Remote-Updates. Metal P95 misst die lokale Zeit vom Bildpuffer bis zur Anzeige ohne Netzwerklatenz. Die Datenrate umfasst nur codierte Bilddaten.";
 "hud.pin.help" = "Obere Symbolleiste anheften oder automatisch ausblenden (⌃⌥H)";
 "hud.reveal.help" = "An den oberen Rand fahren oder ⌃⌥H drücken, um die Leiste anzuzeigen";
 "permission.banner.enable" = "Aktivieren";
@@ -213,6 +214,7 @@
 "session.scope.thisDevice" = "Dieses Gerät";
 "session.serverStopped" = "Server gestoppt";
 "session.status.connected" = "Verbunden";
+"session.status.waitingFrame" = "Warten auf den Remotedesktop…";
 "session.status.connecting" = "Verbinden…";
 "session.status.disconnected" = "Getrennt";
 "session.status.initFailed" = "Initialisierung fehlgeschlagen";

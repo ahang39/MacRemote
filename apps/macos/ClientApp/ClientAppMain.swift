@@ -37,6 +37,8 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var quickConnectWindow: NSWindow?
     private var confirmWindows: [UUID: NSWindow] = [:]
     private var launchObserver: NSObjectProtocol?
+    private var terminating = false
+    private var awaitingShutdown = false
     private let profileStore = ClientProfileStore()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -73,6 +75,29 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if awaitingShutdown { return .terminateLater }
+        terminating = true
+        for controller in controllers.values {
+            controller.bridge.disconnect()
+        }
+        let pending = ClientSessionBridge.pendingShutdowns
+        guard pending.wait(timeout: .now()) == .timedOut else { return .terminateNow }
+        awaitingShutdown = true
+        pending.notify(queue: .main) { [weak self] in self?.finishTermination() }
+        // Do not strand Quit on a transport that never returns from teardown.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            self?.finishTermination()
+        }
+        return .terminateLater
+    }
+
+    private func finishTermination() {
+        guard awaitingShutdown else { return }
+        awaitingShutdown = false
+        NSApp.reply(toApplicationShouldTerminate: true)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -208,6 +233,7 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     private func openSession(payload: ClientLaunchPayload, credentials: SessionCredentials = .empty) {
+        guard !terminating else { return }
         // Existing menu-bar imports hand off a path. Parse once in this process,
         // require confirmation of the resolved route, and never pass the file to C.
         if let path = payload.rdpFilePath {

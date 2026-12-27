@@ -5,8 +5,6 @@
 #include <string.h>
 #include <time.h>
 
-#define MR_GFX_LATENCY_WINDOW 64
-
 struct MRClientGfxBuffer {
     pthread_mutex_t lock;
     uint8_t *pixels;
@@ -21,15 +19,17 @@ struct MRClientGfxBuffer {
     bool fullDirty;
     bool hasData;
     uint64_t lastCommitNs;
-    uint32_t presentSamplesMs[MR_GFX_LATENCY_WINDOW];
-    size_t presentSampleCount;
-    size_t presentSampleCursor;
 };
 
 static uint64_t gfx_monotonic_ns(void) {
+#ifdef __APPLE__
+    /* Same uptime epoch as Metal drawable.presentedTime, excluding sleep. */
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+#endif
 }
 
 static bool clamp_rect(const MRClientDirtyRect *in, uint32_t w, uint32_t h, MRClientDirtyRect *out) {
@@ -89,7 +89,8 @@ size_t mr_client_gfx_merge_dirty_rects(
     if (outCollapsedToFull) {
         *outCollapsedToFull = false;
     }
-    if (!accum || accumCapacity == 0 || surfaceWidth == 0 || surfaceHeight == 0) {
+    if (!accum || accumCapacity == 0 || accumCount > accumCapacity ||
+        (!incoming && incomingCount) || surfaceWidth == 0 || surfaceHeight == 0) {
         return 0;
     }
     size_t count = accumCount;
@@ -104,24 +105,71 @@ size_t mr_client_gfx_merge_dirty_rects(
             if (outCollapsedToFull) *outCollapsedToFull = true;
             return 1;
         }
+        /* At capacity, grow the entry that adds the fewest upload pixels.
+         * A 33rd cursor-sized change should not force a full desktop upload. */
+        if (count == accumCapacity) {
+            size_t best = 0;
+            int64_t leastGrowth = INT64_MAX;
+            int64_t total = 0;
+            for (size_t j = 0; j < count; ++j) {
+                MRClientDirtyRect combined = rect_union(&accum[j], &r);
+                int64_t area = (int64_t)accum[j].width * accum[j].height;
+                int64_t growth = (int64_t)combined.width * combined.height - area;
+                if (growth == 0) {
+                    leastGrowth = 0;
+                    break;
+                }
+                total += area;
+                if (growth < leastGrowth) {
+                    best = j;
+                    leastGrowth = growth;
+                }
+            }
+            if (leastGrowth == 0) continue;
+            /* GDI often enumerates a local run followed by a distant update.
+             * Fold two neighbors to free a slot if that costs less. */
+            size_t fold = 0;
+            for (size_t j = 1; j < count; ++j) {
+                MRClientDirtyRect pair = rect_union(&accum[j - 1], &accum[j]);
+                int64_t growth = (int64_t)pair.width * pair.height +
+                                 (int64_t)r.width * r.height -
+                                 (int64_t)accum[j - 1].width * accum[j - 1].height -
+                                 (int64_t)accum[j].width * accum[j].height;
+                if (growth < leastGrowth) {
+                    fold = j;
+                    leastGrowth = growth;
+                }
+            }
+            if (total + leastGrowth >= (int64_t)surfaceWidth * surfaceHeight) {
+                accum[0] = (MRClientDirtyRect){ 0, 0, (int32_t)surfaceWidth, (int32_t)surfaceHeight };
+                if (outCollapsedToFull) *outCollapsedToFull = true;
+                return 1;
+            }
+            if (fold) {
+                accum[fold - 1] = rect_union(&accum[fold - 1], &accum[fold]);
+                accum[fold] = r;
+            } else {
+                accum[best] = rect_union(&accum[best], &r);
+            }
+            continue;
+        }
         bool merged = false;
         for (size_t j = 0; j < count; j++) {
             if (rects_touch_or_overlap(&accum[j], &r)) {
-                accum[j] = rect_union(&accum[j], &r);
+                MRClientDirtyRect combined = rect_union(&accum[j], &r);
+                /* A thin horizontal and vertical strip can touch but span the
+                 * entire screen. Bound extra upload work while space remains. */
+                int64_t area = (int64_t)accum[j].width * accum[j].height +
+                               (int64_t)r.width * r.height;
+                if ((int64_t)combined.width * combined.height > area + area / 2) {
+                    continue;
+                }
+                accum[j] = combined;
                 merged = true;
                 break;
             }
         }
-        if (!merged) {
-            if (count < accumCapacity) {
-                accum[count++] = r;
-            } else {
-                MRClientDirtyRect full = { 0, 0, (int32_t)surfaceWidth, (int32_t)surfaceHeight };
-                accum[0] = full;
-                if (outCollapsedToFull) *outCollapsedToFull = true;
-                return 1;
-            }
-        }
+        if (!merged) accum[count++] = r;
     }
     return count;
 }
@@ -161,20 +209,21 @@ static bool resize_locked(MRClientGfxBuffer *gfx, uint32_t width, uint32_t heigh
     size_t stride = (size_t)width * 4u;
     size_t needed = stride * (size_t)height;
     if (needed > gfx->capacity) {
-        uint8_t *next = (uint8_t *)calloc(1, needed);
+        /* hasData stays false until the first paint overwrites every pixel. */
+        uint8_t *next = (uint8_t *)malloc(needed);
         if (!next) {
             return false;
         }
+
         free(gfx->pixels);
         gfx->pixels = next;
         gfx->capacity = needed;
-    } else if (gfx->pixels && (gfx->width != width || gfx->height != height)) {
-        memset(gfx->pixels, 0, needed);
     }
     gfx->width = width;
     gfx->height = height;
     gfx->stride = (uint32_t)stride;
     gfx->generation++;
+    gfx->lastCommitNs = 0;
     gfx->dirtyCount = 0;
     gfx->fullDirty = true;
     gfx->hasData = false;
@@ -189,6 +238,21 @@ bool mr_client_gfx_resize(MRClientGfxBuffer *gfx, uint32_t width, uint32_t heigh
     bool ok = resize_locked(gfx, width, height);
     pthread_mutex_unlock(&gfx->lock);
     return ok;
+}
+
+/* A full-surface rectangle or consecutive full-width bands cover every
+ * pixel. A bounding box alone cannot establish this for sparse damage. */
+static bool covers_surface(const MRClientDirtyRect *rects, size_t count,
+                           int32_t width, int32_t height) {
+    int32_t covered = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const MRClientDirtyRect r = rects[i];
+        if (r.x != 0 || r.width != width || r.y < 0 || r.y > covered || r.height <= 0)
+            continue;
+        if (r.height >= height - r.y) return true;
+        if (r.y + r.height > covered) covered = r.y + r.height;
+    }
+    return false;
 }
 
 bool mr_client_gfx_commit_dirty(
@@ -214,7 +278,11 @@ bool mr_client_gfx_commit_dirty(
     MRClientDirtyRect fullRect = { 0, 0, (int32_t)srcWidth, (int32_t)srcHeight };
     const MRClientDirtyRect *effectiveRects = rects;
     size_t effectiveCount = rectCount;
-    if (!effectiveRects || effectiveCount == 0 || gfx->fullDirty) {
+    /* fullDirty describes the next GPU upload. Once staging is initialized,
+     * later paints only need to patch their own pixels, even before consume. */
+    const bool complete = !effectiveRects || effectiveCount == 0 || !gfx->hasData ||
+                          covers_surface(effectiveRects, effectiveCount, fullRect.width, fullRect.height);
+    if (complete) {
         effectiveRects = &fullRect;
         effectiveCount = 1;
     }
@@ -270,83 +338,45 @@ bool mr_client_gfx_commit_dirty(
     return copiedAny;
 }
 
-bool mr_client_gfx_consume(
+MRClientGfxResult mr_client_gfx_try_consume(
     MRClientGfxBuffer *gfx,
     uint64_t lastRenderedGeneration,
     MRClientGfxConsumeFn consumer,
     void *userData) {
     if (!gfx || !consumer) {
-        return false;
+        return MR_GFX_IDLE;
     }
 
-    pthread_mutex_lock(&gfx->lock);
+    if (pthread_mutex_trylock(&gfx->lock) != 0) return MR_GFX_BUSY;
     if (!gfx->pixels || !gfx->hasData || gfx->width == 0 || gfx->height == 0) {
         pthread_mutex_unlock(&gfx->lock);
-        return false;
+        return MR_GFX_IDLE;
     }
 
     bool generationChanged = (lastRenderedGeneration != gfx->generation);
     if (!generationChanged && !gfx->fullDirty && gfx->dirtyCount == 0) {
         pthread_mutex_unlock(&gfx->lock);
-        return false;
+        return MR_GFX_IDLE;
     }
 
     bool fullRedraw = generationChanged || gfx->fullDirty;
-    MRClientDirtyRect fullRect = { 0, 0, (int32_t)gfx->width, (int32_t)gfx->height };
-    const MRClientDirtyRect *rects = fullRedraw ? &fullRect : gfx->dirty;
-    size_t count = fullRedraw ? 1 : gfx->dirtyCount;
-
-    consumer(
-        gfx->pixels,
-        gfx->width,
-        gfx->height,
-        gfx->stride,
-        gfx->generation,
-        fullRedraw,
-        rects,
-        count,
-        userData);
-
-    if (gfx->lastCommitNs > 0) {
-        uint64_t nowNs = gfx_monotonic_ns();
-        if (nowNs >= gfx->lastCommitNs) {
-            uint32_t ms = (uint32_t)((nowNs - gfx->lastCommitNs) / 1000000ULL);
-            gfx->presentSamplesMs[gfx->presentSampleCursor] = ms;
-            gfx->presentSampleCursor = (gfx->presentSampleCursor + 1u) % MR_GFX_LATENCY_WINDOW;
-            if (gfx->presentSampleCount < MR_GFX_LATENCY_WINDOW) {
-                gfx->presentSampleCount++;
-            }
-        }
-    }
-
+    const MRClientDirtyRect full = { 0, 0, (int32_t)gfx->width, (int32_t)gfx->height };
+    consumer(gfx->pixels, gfx->width, gfx->height, gfx->stride, gfx->generation,
+             gfx->lastCommitNs, fullRedraw, fullRedraw ? &full : gfx->dirty,
+             fullRedraw ? 1 : gfx->dirtyCount, userData);
     gfx->dirtyCount = 0;
     gfx->fullDirty = false;
     pthread_mutex_unlock(&gfx->lock);
-    return true;
+    return MR_GFX_CONSUMED;
 }
 
-static int compare_u32(const void *a, const void *b) {
-    uint32_t va = *(const uint32_t *)a;
-    uint32_t vb = *(const uint32_t *)b;
-    return (va > vb) - (va < vb);
-}
-
-int32_t mr_client_gfx_p95_present_ms(MRClientGfxBuffer *gfx) {
-    if (!gfx) return -1;
-    pthread_mutex_lock(&gfx->lock);
-    size_t n = gfx->presentSampleCount;
-    if (n == 0) {
-        pthread_mutex_unlock(&gfx->lock);
-        return -1;
-    }
-    uint32_t copy[MR_GFX_LATENCY_WINDOW];
-    memcpy(copy, gfx->presentSamplesMs, n * sizeof(uint32_t));
+bool mr_client_gfx_try_snapshot(MRClientGfxBuffer *gfx, MRClientGfxSnapshot *out) {
+    if (!gfx || !out || pthread_mutex_trylock(&gfx->lock) != 0) return false;
+    out->width = gfx->width;
+    out->height = gfx->height;
+    out->framesCommitted = gfx->framesCommitted;
     pthread_mutex_unlock(&gfx->lock);
-
-    qsort(copy, n, sizeof(uint32_t), compare_u32);
-    size_t idx = (n * 95u) / 100u;
-    if (idx >= n) idx = n - 1u;
-    return (int32_t)copy[idx];
+    return true;
 }
 
 void mr_client_gfx_get_state(

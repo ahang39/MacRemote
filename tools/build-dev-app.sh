@@ -251,6 +251,7 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
   "$repo/apps/macos/DefaultHandlerService.swift" \
   "$repo/apps/macos/ClientApp/RDPLaunchRouter.swift" \
   "$repo/apps/macos/ClientApp/GameInputController.swift" \
+  "$repo/apps/macos/ClientApp/FramePresentationStats.swift" \
   "$repo/tests/test_client_launch_and_game.swift" \
   -o "$work/test-client-launch-and-game"
 "$work/test-client-launch-and-game" "$repo/apps/macos/ClientApp/Info.plist"
@@ -324,6 +325,7 @@ xcrun swiftc -O -parse-as-library -swift-version 5 \
   "$repo/apps/macos/DefaultHandlerService.swift" \
   "$repo/apps/macos/ClientApp/RDPLaunchRouter.swift" \
   "$repo/apps/macos/ClientApp/GameInputController.swift" \
+  "$repo/apps/macos/ClientApp/FramePresentationStats.swift" \
   "$repo/apps/macos/ClientApp/MetalSessionView.swift" \
   "$repo/apps/macos/ClientApp/SessionWindowController.swift" \
   "$repo/apps/macos/ClientApp/ClientAppMain.swift" \

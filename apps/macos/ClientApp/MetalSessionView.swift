@@ -50,14 +50,25 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
     private var remoteWidth: Int = 0
     private var remoteHeight: Int = 0
     private var redrawPending: Bool = false
+    private var needsSurfaceRedraw = true
+    private var drawingRemoteUpdate = false
+    private var gpuReadingTexture = false
+    private(set) var presentationStats = FramePresentationStats()
+    private var visibleSince: Double = 0
+    private var latestCommitNs: UInt64 = 0
+    private var pendingPresentation = false
+    private var retry = PresentationRetry()
     private var shortcutMapper = MacToWindowsShortcutMapper()
+    private var hoverMotion = PointerMotionFilter()
+    private var verticalWheel = WheelAccumulator()
+    private var horizontalWheel = WheelAccumulator()
 
     weak var sessionBridge: ClientSessionBridge?
     weak var gameInput: GameInputController?
-    var onTopEdgeHoverChanged: ((Bool) -> Void)?
     var onDesiredResize: ((UInt32, UInt32, UInt32) -> Void)?
 
     private var resizeDebounceWork: DispatchWorkItem?
+    private var resizeDeferredWhileMiniaturized = false
     var useHiDPI: Bool = true {
         didSet {
             if oldValue != useHiDPI {
@@ -108,18 +119,48 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
         samplerState = device.makeSamplerState(descriptor: sampDesc)
     }
 
+    func resumePresentation() {
+        visibleSince = CACurrentMediaTime()
+        presentationStats = FramePresentationStats(visibleSince: visibleSince)
+        retry.reset()
+        if latestCommitNs != 0, sessionBridge?.hasCurrentFrame == false {
+            pendingPresentation = true
+        }
+        needsSurfaceRedraw = true
+    }
+
+    func resetPresentation() {
+        latestCommitNs = 0
+        pendingPresentation = false
+        retry.reset()
+        redrawPending = false
+        presentationStats = FramePresentationStats(visibleSince: visibleSince)
+    }
+
     func requestRedraw() {
-        guard !redrawPending else { return }
-        redrawPending = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.redrawPending = false
-            guard self.window != nil else { return }
-            self.draw()
+        guard window?.occlusionState.contains(.visible) == true else { return }
+        guard !gpuReadingTexture else {
+            redrawPending = true
+            return
+        }
+        drawingRemoteUpdate = true
+        defer { drawingRemoteUpdate = false }
+        draw()
+    }
+
+    private func retryPresentation(attempt: UInt64, remoteUpdate: Bool) {
+        guard let delay = retry.failed(attempt) else { return }
+        if remoteUpdate { pendingPresentation = true }
+        needsSurfaceRedraw = true
+        let ticket = retry.ticket
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
+            guard let self, self.retry.ticket == ticket else { return }
+            self.requestRedraw()
         }
     }
 
     func updateRemoteDimensions(width: UInt32, height: UInt32) {
+        hoverMotion = PointerMotionFilter()
         remoteWidth = Int(width)
         remoteHeight = Int(height)
         gameInput?.updateRemoteDimensions(width: remoteWidth, height: remoteHeight)
@@ -129,14 +170,28 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
     // MARK: - MTKViewDelegate
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        // Full-screen animations may also deliver many intermediate sizes.
+        // The window delegate flushes the final interactive size immediately.
         scheduleResizeRequest(immediate: false)
+    }
+
+    func flushDeferredResize() {
+        if resizeDeferredWhileMiniaturized { scheduleResizeRequest(immediate: true) }
     }
 
     func scheduleResizeRequest(immediate: Bool) {
         resizeDebounceWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            let scale = self.window?.backingScaleFactor ?? 2.0
+            guard let self, let window = self.window else { return }
+            if window.isMiniaturized {
+                // Read geometry and backing scale after restore, including
+                // when a display was disconnected while the window was hidden.
+                self.resizeDeferredWhileMiniaturized = true
+                return
+            }
+            guard self.bounds.width > 0, self.bounds.height > 0 else { return }
+            self.resizeDeferredWhileMiniaturized = false
+            let scale = window.backingScaleFactor
             let effectiveScale: CGFloat = self.useHiDPI ? scale : 1.0
             let pxW = max(200, UInt32((self.bounds.width * effectiveScale).rounded()))
             let pxH = max(200, UInt32((self.bounds.height * effectiveScale).rounded()))
@@ -147,26 +202,38 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
         if immediate {
             DispatchQueue.main.async(execute: work)
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+            let delay = window?.inLiveResize == true ? 0.28 : 0.10
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         }
     }
 
     func draw(in view: MTKView) {
+        guard window?.occlusionState.contains(.visible) == true else { return }
         guard let device, let commandQueue, let pipelineState, let samplerState else { return }
+        if !drawingRemoteUpdate { needsSurfaceRedraw = true }
 
-        var retiredTexture: MTLTexture?
-        sessionBridge?.consumeFrame(lastRenderedGeneration: renderedGeneration) { [weak self]
-            pixels, width, height, strideBytes, generation, fullRedraw, rects, rectCount in
+        // Never replace shared pixels while the GPU is sampling them. Leave
+        // dirty regions in staging and draw the latest state on completion.
+        guard !gpuReadingTexture else {
+            redrawPending = true
+            return
+        }
+        redrawPending = false
+        let result = sessionBridge?.consumeFrame(lastRenderedGeneration: renderedGeneration) { [weak self]
+            pixels, width, height, strideBytes, generation, commitNs, fullRedraw, rects, rectCount in
             guard let self else { return }
             let w = Int(width)
             let h = Int(height)
             guard w > 0, h > 0 else { return }
+            if self.latestCommitNs != commitNs {
+                self.latestCommitNs = commitNs
+                self.retry.reset()
+                self.pendingPresentation = true
+            }
 
             if self.remoteTexture == nil ||
                 self.remoteTexture?.width != w ||
-                self.remoteTexture?.height != h ||
-                self.renderedGeneration != generation {
-                retiredTexture = self.remoteTexture
+                self.remoteTexture?.height != h {
                 let desc = MTLTextureDescriptor.texture2DDescriptor(
                     pixelFormat: .bgra8Unorm,
                     width: w,
@@ -175,7 +242,18 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
                 )
                 desc.usage = [.shaderRead]
                 desc.storageMode = .shared
-                self.remoteTexture = device.makeTexture(descriptor: desc)
+                guard let texture = device.makeTexture(descriptor: desc) else {
+                    // Force a full staging read on retry, even after partial damage.
+                    self.renderedGeneration = 0
+                    self.remoteTexture = nil
+                    return
+                }
+                self.remoteTexture = texture
+            }
+            // C forces a full upload for a new generation. Reuse a matching
+            // texture after the prior GPU read has completed.
+            if self.renderedGeneration != generation {
+                self.presentationStats = FramePresentationStats(visibleSince: self.visibleSince)
                 self.remoteWidth = w
                 self.remoteHeight = h
                 self.renderedGeneration = generation
@@ -202,10 +280,20 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
             }
         }
 
-        guard let drawable = currentDrawable,
+        // The bridge schedules a retry. Keep any pending AppKit repaint for
+        // that turn instead of submitting an old texture ahead of new pixels.
+        guard result != MR_GFX_BUSY else { return }
+        // An AppKit repaint can consume the same update before its queued
+        // notification arrives. Do not acquire another drawable for it.
+        guard pendingPresentation || needsSurfaceRedraw else { return }
+        guard remoteTexture != nil || pendingPresentation else { return }
+        let attempt = retry.begin()
+        let remoteUpdate = pendingPresentation
+        guard remoteTexture != nil, let drawable = currentDrawable,
               let passDesc = currentRenderPassDescriptor,
               let commandBuffer = commandQueue.makeCommandBuffer(),
               let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else {
+            retryPresentation(attempt: attempt, remoteUpdate: remoteUpdate)
             return
         }
 
@@ -224,10 +312,43 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
         }
 
         encoder.endEncoding()
+        needsSurfaceRedraw = false
+        // AppKit may repaint the same texture before the first submitted
+        // drawable reaches the screen. Either display can establish readiness.
+        let awaitingFirst = latestCommitNs != 0 && sessionBridge?.hasCurrentFrame == false
+        if remoteUpdate || awaitingFirst {
+            let commitNs = latestCommitNs
+            let stats = presentationStats
+            pendingPresentation = false
+            drawable.addPresentedHandler { [weak self] shown in
+                let timestamp = shown.presentedTime
+                if timestamp == 0 {
+                    DispatchQueue.main.async {
+                        self?.retryPresentation(attempt: attempt, remoteUpdate: remoteUpdate)
+                    }
+                } else {
+                    if remoteUpdate { stats.record(commitNs: commitNs, presented: timestamp) }
+                    if awaitingFirst {
+                        DispatchQueue.main.async {
+                            guard let self, self.presentationStats === stats else { return }
+                            self.sessionBridge?.didPresentFrame()
+                        }
+                    }
+                }
+            }
+        }
         commandBuffer.present(drawable)
-        if let oldTex = retiredTexture {
-            // Keep retired texture alive until GPU finishes any in-flight reads.
-            commandBuffer.addCompletedHandler { _ in _ = oldTex }
+        gpuReadingTexture = true
+        commandBuffer.addCompletedHandler { [weak self] buffer in
+            let failed = buffer.status == .error
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.gpuReadingTexture = false
+                if failed {
+                    self.retryPresentation(attempt: attempt, remoteUpdate: remoteUpdate)
+                }
+                if self.redrawPending { self.requestRedraw() }
+            }
         }
         commandBuffer.commit()
     }
@@ -293,43 +414,38 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
         return (rx, ry)
     }
 
-    private func updateHoverEdge(for event: NSEvent) {
-        let loc = convert(event.locationInWindow, from: nil)
-        let nearTop = loc.y >= bounds.height - 28.0 && loc.y <= bounds.height + 4.0
-        onTopEdgeHoverChanged?(nearTop)
-    }
-
     // MARK: - Mouse Input
 
     private func activePointerPoint(from event: NSEvent) -> (UInt16, UInt16)? {
+        hoverMotion = PointerMotionFilter()
         if let gameInput, gameInput.isPointerLocked {
             return gameInput.lockedCursorPoint
         }
         return remotePoint(from: event)
     }
 
-    override func mouseMoved(with event: NSEvent) {
-        if let gameInput, gameInput.isPointerLocked {
-            let moves = gameInput.consumeRelativeDelta(dx: Double(event.deltaX), dy: Double(event.deltaY))
-            for (x, y) in moves {
-                sessionBridge?.sendMouseMove(x: x, y: y)
+    private func handleLockedMotion(_ event: NSEvent) -> Bool {
+        guard let gameInput, gameInput.isPointerLocked else { return false }
+        if let bridge = sessionBridge {
+            gameInput.forwardRelativeDelta(dx: Double(event.deltaX), dy: Double(event.deltaY)) {
+                bridge.sendGameMotion($0)
             }
-            return
         }
-        updateHoverEdge(for: event)
-        if let (x, y) = remotePoint(from: event) {
-            sessionBridge?.sendMouseMove(x: x, y: y)
+        return true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if handleLockedMotion(event) { return }
+        if let bridge = sessionBridge, let (x, y) = remotePoint(from: event) {
+            hoverMotion.forward(x: x, y: y, timestamp: event.timestamp) {
+                bridge.sendMouseMove(x: x, y: y, hover: true)
+            }
         }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if let gameInput, gameInput.isPointerLocked {
-            let moves = gameInput.consumeRelativeDelta(dx: Double(event.deltaX), dy: Double(event.deltaY))
-            for (x, y) in moves {
-                sessionBridge?.sendMouseMove(x: x, y: y)
-            }
-            return
-        }
+        hoverMotion = PointerMotionFilter()
+        if handleLockedMotion(event) { return }
         if let (x, y) = remotePoint(from: event) {
             sessionBridge?.sendMouseMove(x: x, y: y)
         }
@@ -381,9 +497,13 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
 
     override func scrollWheel(with event: NSEvent) {
         guard let (x, y) = activePointerPoint(from: event) else { return }
-        let factor: CGFloat = event.hasPreciseScrollingDeltas ? 2.5 : 30.0
-        let dy = Int32((event.scrollingDeltaY * factor).rounded())
-        let dx = Int32((-event.scrollingDeltaX * factor).rounded())
+        if event.phase.contains(.began) {
+            verticalWheel = WheelAccumulator()
+            horizontalWheel = WheelAccumulator()
+        }
+        let precise = event.hasPreciseScrollingDeltas
+        let dy = verticalWheel.consume(Double(event.scrollingDeltaY), precise: precise)
+        let dx = horizontalWheel.consume(-Double(event.scrollingDeltaX), precise: precise)
         if dy != 0 || dx != 0 {
             sessionBridge?.sendWheel(deltaY: dy, deltaX: dx, x: x, y: y)
         }
@@ -416,8 +536,6 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
 
     override func keyDown(with event: NSEvent) {
         if GameShortcutPolicy.isPointerLockToggle(keyCode: event.keyCode, flags: event.modifierFlags) {
-            shortcutMapper.reset()
-            sessionBridge?.releaseAllKeys()
             gameInput?.toggleGameMode()
             return
         }
@@ -455,10 +573,16 @@ final class MetalSessionView: MTKView, MTKViewDelegate {
         }
     }
 
-    override func resignFirstResponder() -> Bool {
+    func resetInputState() {
+        hoverMotion = PointerMotionFilter()
         shortcutMapper.reset()
+        verticalWheel = WheelAccumulator()
+        horizontalWheel = WheelAccumulator()
+    }
+
+    override func resignFirstResponder() -> Bool {
         gameInput?.deactivate()
-        sessionBridge?.releaseAllKeys()
+        sessionBridge?.releaseInput()
         return super.resignFirstResponder()
     }
 }

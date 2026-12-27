@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 enum ClientSessionPhase: Equatable {
@@ -10,25 +11,78 @@ enum ClientSessionPhase: Equatable {
     case failed(String)
 }
 
+// Dispatch merges worker notifications while the main queue is busy. The
+// framebuffer, not the event count, holds all changes since the last draw.
+private final class FrameSignal: @unchecked Sendable {
+    private let source = DispatchSource.makeUserDataAddSource(queue: .main)
+    private var suspended = false
+
+    func start(_ handler: @escaping @MainActor () -> Void) {
+        source.setEventHandler {
+            MainActor.assumeIsolated { handler() }
+        }
+        source.activate()
+    }
+
+    func notify() { source.add(data: 1) }
+
+    @MainActor func setVisible(_ visible: Bool) {
+        let shouldSuspend = !visible
+        guard suspended != shouldSuspend else { return }
+        suspended = shouldSuspend
+        if visible { source.resume() } else { source.suspend() }
+    }
+
+    deinit {
+        source.cancel()
+        if suspended { source.resume() }
+    }
+}
+
+// The main actor relinquishes the native handle before scheduling cleanup.
+// No UI code may use this handle while the worker drains its callbacks.
+private struct ClosingSession: @unchecked Sendable {
+    let handle: OpaquePointer
+
+    func finish() {
+        mr_client_session_release_input(handle)
+        mr_client_session_destroy(handle)
+    }
+}
+
 @MainActor
 final class ClientSessionBridge: ObservableObject {
+    static let pendingShutdowns = DispatchGroup()
+    private var closed = false
+    private weak var certificateWindow: NSWindow?
     @Published private(set) var phase: ClientSessionPhase = .idle
     @Published private(set) var statusMessage: String = L10n.tr("session.status.preparing", default: "Preparing…")
     @Published var bandwidthMode: BandwidthMode
     @Published var useHiDPI: Bool = true
-    @Published private(set) var fps: UInt32 = 0
-    @Published private(set) var bytesPerSec: Int64 = -1
-    @Published private(set) var presentP95Ms: Int32 = -1
-    @Published private(set) var transportUDP: Bool = false
-    @Published private(set) var codecLabel: String = ""
+    private struct Telemetry: Equatable {
+        var fps: UInt32?
+        var bytesPerSec: Int64 = -1
+        var displayed = FramePresentationStats.Snapshot.unavailable
+        var transportUDP = false
+        var codecLabel = ""
+    }
+
+    @Published private var telemetry = Telemetry()
+    var transportUDP: Bool { telemetry.transportUDP }
+    var codecLabel: String { telemetry.codecLabel }
     @Published private(set) var remoteSize: CGSize = .zero
-    @Published private(set) var hasEverRenderedFrame: Bool = false
+    @Published private(set) var hasCurrentFrame: Bool = false
 
     let payload: ClientLaunchPayload
     private var credentials: SessionCredentials
     private let profileStore = ClientProfileStore()
     private var session: OpaquePointer?
+    var canReconnect: Bool { session != nil && !closed }
     private var telemetryTimer: Timer?
+    private nonisolated let frameSignal = FrameSignal()
+    private var windowVisible = true
+    private var stagingRetry: DispatchWorkItem?
+    private var stagingDelayMs = 1
     private var selfRetained: Unmanaged<ClientSessionBridge>?
     weak var metalView: MetalSessionView?
     var onPhaseChanged: ((ClientSessionPhase) -> Void)?
@@ -37,10 +91,14 @@ final class ClientSessionBridge: ObservableObject {
         self.payload = payload
         self.credentials = credentials
         self.bandwidthMode = payload.bandwidthMode
+        frameSignal.start { [weak self] in
+            guard let self, self.session != nil, self.phase == .connected else { return }
+            self.metalView?.requestRedraw()
+        }
     }
 
     func start(initialWidth: UInt32, initialHeight: UInt32, scalePercent: UInt32) {
-        guard session == nil else { return }
+        guard !closed, session == nil else { return }
 
         var callbacks = MRClientCallbacks()
         callbacks.onStateChanged = { state, msgPtr, userData in
@@ -48,23 +106,20 @@ final class ClientSessionBridge: ObservableObject {
             let bridge = Unmanaged<ClientSessionBridge>.fromOpaque(userData).takeUnretainedValue()
             let message = msgPtr.map { String(cString: $0) } ?? ""
             DispatchQueue.main.async {
+                guard bridge.session != nil else { return }
                 bridge.handleStateChange(state: state, message: message)
             }
         }
         callbacks.onFrameReady = { userData in
             guard let userData else { return }
             let bridge = Unmanaged<ClientSessionBridge>.fromOpaque(userData).takeUnretainedValue()
-            DispatchQueue.main.async {
-                if !bridge.hasEverRenderedFrame {
-                    bridge.hasEverRenderedFrame = true
-                }
-                bridge.metalView?.requestRedraw()
-            }
+            bridge.frameSignal.notify()
         }
         callbacks.onDesktopResized = { width, height, userData in
             guard let userData else { return }
             let bridge = Unmanaged<ClientSessionBridge>.fromOpaque(userData).takeUnretainedValue()
             DispatchQueue.main.async {
+                guard bridge.session != nil else { return }
                 bridge.remoteSize = CGSize(width: Int(width), height: Int(height))
                 bridge.metalView?.updateRemoteDimensions(width: width, height: height)
             }
@@ -136,6 +191,7 @@ final class ClientSessionBridge: ObservableObject {
         }
 
         session = created
+        mr_client_session_set_visible(created, windowVisible)
         if !mr_client_session_start(created) {
             mr_client_session_destroy(created)
             session = nil
@@ -156,6 +212,9 @@ final class ClientSessionBridge: ObservableObject {
 
     func reconnect() {
         guard let session else { return }
+        releaseInput()
+        metalView?.resetPresentation()
+        hasCurrentFrame = false
         statusMessage = L10n.tr("session.status.reconnecting", default: "Reconnecting…")
         phase = .reconnecting
         onPhaseChanged?(phase)
@@ -173,6 +232,7 @@ final class ClientSessionBridge: ObservableObject {
             try? profileStore.updateBandwidthMode(next, for: id)
         }
         guard let session else { return }
+        releaseInput()
         let mode = next == .low ? MR_CLIENT_BANDWIDTH_LOW : MR_CLIENT_BANDWIDTH_HIGH
         _ = mr_client_session_switch_mode(session, mode)
     }
@@ -183,79 +243,147 @@ final class ClientSessionBridge: ObservableObject {
     }
 
     func disconnect() {
+        closed = true
+        resetStagingRetry()
         telemetryTimer?.invalidate()
         telemetryTimer = nil
-        if let s = session {
-            session = nil
-            mr_client_session_release_all_keys(s)
-            mr_client_session_destroy(s)
-            selfRetained?.release()
-            selfRetained = nil
+        guard let handle = session else { return }
+        session = nil
+        if let certificateWindow, NSApp.modalWindow === certificateWindow {
+            NSApp.abortModal()
         }
-    }
-
-    func consumeFrame(
-        lastRenderedGeneration: UInt64,
-        consumer: (UnsafePointer<UInt8>, UInt32, UInt32, UInt32, UInt64, Bool, UnsafePointer<MRClientDirtyRect>, Int) -> Void
-    ) {
-        guard let session else { return }
-        withoutActuallyEscaping(consumer) { escapingConsumer in
-            var box = FrameConsumerBox(closure: escapingConsumer)
-            withUnsafeMutablePointer(to: &box) { ptr in
-                _ = mr_client_session_consume_frame(session, lastRenderedGeneration, {
-                    pixels, width, height, stride, gen, fullRedraw, rects, count, ud in
-                    guard let pixels, let rects, let ud else { return }
-                    let boxPtr = ud.assumingMemoryBound(to: FrameConsumerBox.self)
-                    boxPtr.pointee.closure(pixels, width, height, stride, gen, fullRedraw, rects, count)
-                }, ptr)
+        metalView?.resetInputState()
+        let closing = ClosingSession(handle: handle)
+        // The worker may be waiting for a main-thread certificate decision.
+        // Keep the callback target alive until destroy has joined the worker.
+        Self.pendingShutdowns.enter()
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            closing.finish()
+            DispatchQueue.main.async {
+                self.selfRetained?.release()
+                self.selfRetained = nil
+                Self.pendingShutdowns.leave()
             }
         }
     }
 
+    func didPresentFrame() {
+        guard session != nil, phase == .connected, !hasCurrentFrame else { return }
+        hasCurrentFrame = true
+    }
+
+    func setVisible(_ visible: Bool) {
+        guard visible != windowVisible else { return }
+        windowVisible = visible
+        if let session { mr_client_session_set_visible(session, visible) }
+        if visible { metalView?.resumePresentation() }
+        frameSignal.setVisible(visible)
+        if visible { frameSignal.notify() }
+    }
+
+    private func resetStagingRetry() {
+        stagingRetry?.cancel()
+        stagingRetry = nil
+        stagingDelayMs = 1
+    }
+
+    func consumeFrame(
+        lastRenderedGeneration: UInt64,
+        consumer: FrameConsumer
+    ) -> MRClientGfxResult {
+        guard let session, phase == .connected else { return MR_GFX_IDLE }
+        let result = withoutActuallyEscaping(consumer) { escapingConsumer in
+            var box = FrameConsumerBox(closure: escapingConsumer)
+            return withUnsafeMutablePointer(to: &box) { ptr in
+                mr_client_session_try_consume_frame(session, lastRenderedGeneration, {
+                    pixels, width, height, stride, gen, commitNs, fullRedraw, rects, count, ud in
+                    guard let pixels, let rects, let ud else { return }
+                    let boxPtr = ud.assumingMemoryBound(to: FrameConsumerBox.self)
+                    boxPtr.pointee.closure(pixels, width, height, stride, gen, commitNs, fullRedraw, rects, count)
+                }, ptr)
+            }
+        }
+        if result == MR_GFX_BUSY {
+            // A static desktop may never signal again. Keep just one fallback
+            // and allow the next real paint to beat it to the main queue.
+            guard stagingRetry == nil else { return result }
+            let work = DispatchWorkItem { [weak self] in
+                self?.stagingRetry = nil
+                self?.frameSignal.notify()
+            }
+            stagingRetry = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(stagingDelayMs), execute: work)
+            stagingDelayMs = min(8, stagingDelayMs * 2)
+        } else {
+            resetStagingRetry()
+        }
+        return result
+    }
+
     func sendKey(macKeyCode: UInt16, isDown: Bool) {
-        guard let session else { return }
+        guard let session, phase == .connected else { return }
         _ = mr_client_session_send_key(session, macKeyCode, isDown)
     }
 
-    func releaseAllKeys() {
+    func releaseInput() {
+        metalView?.resetInputState()
         guard let session else { return }
-        mr_client_session_release_all_keys(session)
+        mr_client_session_release_input(session)
     }
 
-    func sendMouseMove(x: UInt16, y: UInt16) {
-        guard let session else { return }
-        _ = mr_client_session_send_mouse_move(session, x, y)
+    @discardableResult
+    func sendMouseMove(x: UInt16, y: UInt16, hover: Bool = false) -> Bool {
+        guard let session, phase == .connected else { return false }
+        if hover { return mr_client_session_send_hover(session, x, y) }
+        return mr_client_session_send_mouse_move(session, x, y)
+    }
+
+    func sendGameMotion(_ motion: GamePointerAnchorEngine.Motion) -> Bool {
+        let (x, y) = motion.target
+        guard let (cx, cy) = motion.center else { return sendMouseMove(x: x, y: y) }
+        guard let session, phase == .connected else { return false }
+        return mr_client_session_send_recentered_move(session, cx, cy, x, y)
     }
 
     func sendMouseButton(button: UInt8, isDown: Bool, x: UInt16, y: UInt16) {
-        guard let session else { return }
+        guard let session, phase == .connected else { return }
         _ = mr_client_session_send_mouse_button(session, button, isDown, x, y)
     }
 
     func sendWheel(deltaY: Int32, deltaX: Int32, x: UInt16, y: UInt16) {
-        guard let session else { return }
+        guard let session, phase == .connected else { return }
         _ = mr_client_session_send_wheel(session, deltaY, deltaX, x, y)
     }
 
-    private func refreshTelemetryAndClipboard() {
-        guard let session else { return }
+    func pollClipboard() {
+        guard let session, phase == .connected else { return }
         mr_client_session_poll_clipboard(session)
+    }
+
+    private func refreshTelemetryAndClipboard() {
+        guard let session, phase == .connected else { return }
+        pollClipboard()
+        var next = telemetry
+        next.displayed = metalView?.presentationStats.snapshot(now: CACurrentMediaTime()) ?? .unavailable
         var t = MRClientTelemetry()
-        mr_client_session_get_telemetry(session, &t)
-        fps = t.fps
-        bytesPerSec = t.bytesPerSec
-        presentP95Ms = t.presentP95Ms
-        transportUDP = t.transportUdpReady
-        codecLabel = withUnsafeBytes(of: t.codecLabel) { raw in
-            let ptr = raw.bindMemory(to: CChar.self).baseAddress!
-            return String(cString: ptr)
+        if mr_client_session_try_get_telemetry(session, &t) {
+            next.fps = t.fps
+            next.bytesPerSec = t.bytesPerSec
+            next.transportUDP = t.transportUdpReady
+            next.codecLabel = withUnsafeBytes(of: t.codecLabel) { raw in
+                let ptr = raw.bindMemory(to: CChar.self).baseAddress!
+                return String(cString: ptr)
+            }
         }
+        if next != telemetry { telemetry = next }
     }
 
     private static func localizeCoreStatus(_ raw: String) -> String {
         switch raw {
         case "Connecting…":
             return L10n.tr("session.status.connecting", default: "Connecting…")
+        case "Reconnecting…":
+            return L10n.tr("session.status.reconnecting", default: "Reconnecting…")
         case "Connected":
             return L10n.tr("session.status.connected", default: "Connected")
         case "Disconnected":
@@ -300,6 +428,15 @@ final class ClientSessionBridge: ObservableObject {
         case MR_CLIENT_STATE_FAILED:       phase = .failed(localized)
         default:                           phase = .failed(localized)
         }
+        if phase == .connected {
+            // A first paint can be coalesced before the state callback runs.
+            frameSignal.notify()
+        } else {
+            resetStagingRetry()
+            metalView?.resetPresentation()
+            hasCurrentFrame = false
+            if telemetry != Telemetry() { telemetry = Telemetry() }
+        }
         onPhaseChanged?(phase)
     }
 
@@ -310,9 +447,9 @@ final class ClientSessionBridge: ObservableObject {
         fingerprint: String,
         isChanged: Bool
     ) -> MRCertDecision {
-        let profileID = payload.profileID
         let runPrompt: () -> MRCertDecision = {
             MainActor.assumeIsolated {
+                guard self.session != nil else { return MR_CERT_REJECT }
                 let alert = NSAlert()
                 alert.alertStyle = isChanged ? .critical : .informational
                 alert.messageText = isChanged
@@ -336,9 +473,12 @@ final class ClientSessionBridge: ObservableObject {
                 alert.addButton(withTitle: L10n.tr("common.cancel", default: "Cancel"))
 
                 NSApp.activate(ignoringOtherApps: true)
+                self.certificateWindow = alert.window
+                defer { self.certificateWindow = nil }
                 let response = alert.runModal()
+                guard self.session != nil else { return MR_CERT_REJECT }
                 if response == .alertFirstButtonReturn {
-                    if let id = profileID {
+                    if let id = self.payload.profileID {
                         try? ClientProfileStore().updateTrustedFingerprint(fingerprint, for: id)
                     }
                     return MR_CERT_ACCEPT_PERMANENT
@@ -364,7 +504,20 @@ final class ClientSessionBridge: ObservableObject {
         return "\(w)×\(h)"
     }
 
+    var telemetryLine: String {
+        let displayed = telemetry.displayed
+        let rate = displayed.fps.map { "\($0) fps" } ?? "N/A fps"
+        let delay = displayed.p95Ms.map { "\($0) ms" } ?? "N/A"
+        return "\(rate) · \(formattedRate) · Metal P95 \(delay)"
+    }
+
+    var paintRateLine: String {
+        let fps = telemetry.fps.map { String($0) } ?? "N/A"
+        return "GDI \(fps) fps"
+    }
+
     var formattedRate: String {
+        let bytesPerSec = telemetry.bytesPerSec
         guard bytesPerSec >= 0 else { return "—" }
         if bytesPerSec >= 1_000_000 {
             return String(format: "%.1f MB/s", Double(bytesPerSec) / 1_000_000.0)
@@ -373,8 +526,10 @@ final class ClientSessionBridge: ObservableObject {
     }
 }
 
+typealias FrameConsumer = (UnsafePointer<UInt8>, UInt32, UInt32, UInt32, UInt64, UInt64, Bool, UnsafePointer<MRClientDirtyRect>, Int) -> Void
+
 private struct FrameConsumerBox {
-    let closure: (UnsafePointer<UInt8>, UInt32, UInt32, UInt32, UInt64, Bool, UnsafePointer<MRClientDirtyRect>, Int) -> Void
+    let closure: FrameConsumer
 }
 
 private func withOptionalCString<R>(_ string: String?, _ body: (UnsafePointer<CChar>?) -> R) -> R {
@@ -515,7 +670,8 @@ private struct SessionFloatingHUD: View {
             if bridge.phase == .connected {
                 HStack(spacing: 6) {
                     transportBadge
-                    Text(telemetryLine)
+                    Text(bridge.telemetryLine)
+                        .help(L10n.tr("hud.presentation.help", default: "FPS counts remote updates shown in the last second. Metal P95 measures local time from frame staging to display. Network delay is excluded. The rate counts encoded graphics only."))
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(HUDTheme.secondaryText)
                         .lineLimit(1)
@@ -633,14 +789,6 @@ private struct SessionFloatingHUD: View {
             )
     }
 
-    private var telemetryLine: String {
-        var parts = ["\(bridge.fps) fps", bridge.formattedRate]
-        if bridge.presentP95Ms >= 0 {
-            parts.append("\(bridge.presentP95Ms) ms")
-        }
-        return parts.joined(separator: " · ")
-    }
-
     private var statusColor: Color {
         switch bridge.phase {
         case .connected: return .green
@@ -662,10 +810,17 @@ private struct MiniTelemetryBadge: View {
                 .fill(bridge.transportUDP ? Color.green : HUDTheme.accent)
                 .frame(width: 5.5, height: 5.5)
 
-            Text(compactLine)
-                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                .foregroundStyle(HUDTheme.primaryText.opacity(0.90))
-                .fixedSize()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(compactLine)
+                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(HUDTheme.primaryText.opacity(0.90))
+                if hud.miniStatsExpanded {
+                    Text(bridge.paintRateLine)
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(HUDTheme.secondaryText)
+                }
+            }
+            .fixedSize()
 
             if hud.miniStatsExpanded {
                 if !bridge.resolutionLabel.isEmpty {
@@ -712,12 +867,7 @@ private struct MiniTelemetryBadge: View {
     }
 
     private var compactLine: String {
-        var parts = ["\(bridge.fps) fps", bridge.formattedRate]
-        if bridge.presentP95Ms >= 0 {
-            parts.append("\(bridge.presentP95Ms) ms")
-        }
-        parts.append(bridge.transportUDP ? "UDP" : "TCP")
-        return parts.joined(separator: " · ")
+        bridge.telemetryLine + (bridge.transportUDP ? " · UDP" : " · TCP")
     }
 }
 
@@ -735,6 +885,17 @@ private struct SessionOverlayContainer: View {
         if gameInput.isPointerLocked { return false }
         if bridge.phase != .connected { return true }
         return hud.isPinned || hud.barVisible
+    }
+
+    private var endTitle: String? {
+        switch bridge.phase {
+        case .failed:
+            return L10n.tr("session.interrupted.title", default: "Connection Interrupted")
+        case .disconnected:
+            return L10n.tr("session.status.disconnected", default: "Disconnected")
+        default:
+            return nil
+        }
     }
 
     var body: some View {
@@ -800,24 +961,28 @@ private struct SessionOverlayContainer: View {
                     .environment(\.colorScheme, .dark)
             }
 
-            if case .failed(let reason) = bridge.phase {
+            if let endTitle {
                 VStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(systemName: bridge.phase == .disconnected ? "display" : "exclamationmark.triangle.fill")
                         .font(.title2)
                         .foregroundStyle(HUDTheme.accent)
-                    Text(L10n.tr("session.interrupted.title", default: "Connection Interrupted"))
+                    Text(endTitle)
                         .font(.headline)
                         .foregroundStyle(HUDTheme.primaryText)
-                    Text(reason)
-                        .font(.callout)
-                        .foregroundStyle(HUDTheme.secondaryText)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
+                    if case .failed(let reason) = bridge.phase {
+                        Text(reason)
+                            .font(.callout)
+                            .foregroundStyle(HUDTheme.secondaryText)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                    }
                     HStack(spacing: 10) {
                         Button(L10n.tr("common.close", default: "Close"), action: onDisconnect)
                             .buttonStyle(MRSecondaryButtonStyle(compact: false))
-                        Button(L10n.tr("session.reconnect", default: "Reconnect"), action: onReconnect)
-                            .buttonStyle(MRPrimaryButtonStyle())
+                        if bridge.canReconnect {
+                            Button(L10n.tr("session.reconnect", default: "Reconnect"), action: onReconnect)
+                                .buttonStyle(MRPrimaryButtonStyle())
+                        }
                     }
                     .padding(.top, 2)
                 }
@@ -836,11 +1001,14 @@ private struct SessionOverlayContainer: View {
                 .shadow(color: .black.opacity(0.36), radius: 18, y: 8)
                 .environment(\.colorScheme, .dark)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if (bridge.phase == .connecting || bridge.phase == .reconnecting) && !bridge.hasEverRenderedFrame {
+            } else if bridge.phase == .connecting || bridge.phase == .reconnecting ||
+                      (bridge.phase == .connected && !bridge.hasCurrentFrame) {
                 VStack(spacing: 10) {
                     ProgressView()
                         .controlSize(.regular)
-                    Text(bridge.statusMessage)
+                    Text(bridge.phase == .connected
+                        ? L10n.tr("session.status.waitingFrame", default: "Waiting for the remote desktop…")
+                        : bridge.statusMessage)
                         .font(.callout.weight(.medium))
                         .foregroundStyle(HUDTheme.primaryText)
                 }
@@ -857,6 +1025,7 @@ private struct SessionOverlayContainer: View {
                 )
                 .environment(\.colorScheme, .dark)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
             }
         }
         .animation(.easeInOut(duration: 0.20), value: shouldShowFullBar)
@@ -942,8 +1111,8 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
             onForwardKey: { [weak self] keyCode, isDown in
                 self?.bridge.sendKey(macKeyCode: keyCode, isDown: isDown)
             },
-            onToggleRequested: { [weak self] in
-                self?.gameInput.toggleGameMode()
+            beforeToggle: { [weak self] in
+                self?.bridge.releaseInput()
             }
         )
 
@@ -988,6 +1157,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         window?.makeFirstResponder(metalView)
         NSApp.activate(ignoringOtherApps: true)
 
+        bridge.setVisible(window?.occlusionState.contains(.visible) == true)
         let scale = window?.backingScaleFactor ?? 2.0
         let useHiDPI = bridge.bandwidthMode == .high
         bridge.useHiDPI = useHiDPI
@@ -1005,6 +1175,8 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
                 scheduleAutoHide(after: 2.5)
             }
         } else {
+            metalView.resetInputState()
+            if gameInput.isPointerLocked { gameInput.deactivate() }
             cancelHoverTimers()
             hudState.barVisible = true
         }
@@ -1127,22 +1299,44 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func windowDidResize(_ notification: Notification) {
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        bridge.setVisible(window?.isMiniaturized == false && window?.occlusionState.contains(.visible) == true)
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        bridge.setVisible(false)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        bridge.setVisible(window?.occlusionState.contains(.visible) == true)
+        metalView.flushDeferredResize()
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        metalView.scheduleResizeRequest(immediate: true)
         saveWindowFrameIfNormal()
     }
 
+    func windowDidResize(_ notification: Notification) {
+        if window?.inLiveResize != true { saveWindowFrameIfNormal() }
+    }
+
     func windowDidMove(_ notification: Notification) {
-        saveWindowFrameIfNormal()
+        if window?.inLiveResize != true { saveWindowFrameIfNormal() }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        bridge.pollClipboard()
     }
 
     func windowDidResignKey(_ notification: Notification) {
         gameInput.deactivate()
-        bridge.releaseAllKeys()
+        bridge.releaseInput()
     }
 
     func windowWillMiniaturize(_ notification: Notification) {
         gameInput.deactivate()
-        bridge.releaseAllKeys()
+        bridge.releaseInput()
     }
 
     func windowWillClose(_ notification: Notification) {

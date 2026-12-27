@@ -157,6 +157,7 @@
 "hud.hidpi.help" = "네이티브 Retina HiDPI와 1x 논리 배율 전환";
 "hud.miniStats.expandHelp" = "클릭하여 코덱 상세 펼치기/접기 · ⌃⌥I로 숨기기";
 "hud.miniStats.help" = "모서리 성능 배지 전환(⌃⌥I)";
+"hud.presentation.help" = "FPS는 지난 1초 동안 표시된 원격 화면 업데이트 수입니다. Metal P95는 프레임 버퍼에 기록한 시점부터 화면에 표시될 때까지의 95백분위 시간이며 네트워크 지연은 제외합니다. 전송률은 인코딩된 화면 데이터만 집계합니다.";
 "hud.pin.help" = "상단 도구 막대 고정 또는 자동 숨기기(⌃⌥H)";
 "hud.reveal.help" = "상단 가장자리에 마우스를 올리거나 ⌃⌥H를 눌러 도구 막대 표시";
 "permission.banner.enable" = "활성화";
@@ -213,6 +214,7 @@
 "session.scope.thisDevice" = "이 기기";
 "session.serverStopped" = "서버 중지됨";
 "session.status.connected" = "연결됨";
+"session.status.waitingFrame" = "원격 데스크톱을 기다리는 중…";
 "session.status.connecting" = "연결 중…";
 "session.status.disconnected" = "연결 끊김";
 "session.status.initFailed" = "초기화 실패";

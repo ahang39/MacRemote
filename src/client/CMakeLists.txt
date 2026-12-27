@@ -74,6 +74,7 @@ add_executable(test-client-profile-spec
   ../../tests/test_client_profile_spec.c)
 target_link_libraries(test-client-profile-spec PRIVATE macremote-client-core)
 add_test(NAME client-profile-spec COMMAND test-client-profile-spec)
+set_tests_properties(client-profile-spec PROPERTIES TIMEOUT 15)
 
 add_executable(test-three-layer-flow
   ../../tests/test_three_layer_flow.c

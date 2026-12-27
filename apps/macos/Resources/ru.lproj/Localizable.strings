@@ -157,6 +157,7 @@
 "hud.hidpi.help" = "Переключение нативного Retina HiDPI и масштаба 1x";
 "hud.miniStats.expandHelp" = "Нажмите, чтобы развернуть/свернуть кодек · ⌃⌥I чтобы скрыть";
 "hud.miniStats.help" = "Показать/скрыть индикатор производительности (⌃⌥I)";
+"hud.presentation.help" = "FPS показывает число обновлений удалённого экрана за последнюю секунду. Metal P95 измеряет время от записи в буфер до отображения без учёта сетевой задержки. Скорость учитывает только закодированные данные изображения.";
 "hud.pin.help" = "Закрепить или скрывать верхнюю панель (⌃⌥H)";
 "hud.reveal.help" = "Наведите на верхний край или нажмите ⌃⌥H, чтобы показать панель";
 "permission.banner.enable" = "Включить";
@@ -213,6 +214,7 @@
 "session.scope.thisDevice" = "Это устройство";
 "session.serverStopped" = "Сервер остановлен";
 "session.status.connected" = "Подключено";
+"session.status.waitingFrame" = "Ожидание удалённого рабочего стола…";
 "session.status.connecting" = "Подключение…";
 "session.status.disconnected" = "Отключено";
 "session.status.initFailed" = "Ошибка инициализации";

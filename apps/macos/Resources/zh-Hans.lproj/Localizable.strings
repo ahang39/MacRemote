@@ -157,6 +157,7 @@
 "hud.hidpi.help" = "切换原生 Retina HiDPI 与 1x 逻辑缩放";
 "hud.miniStats.expandHelp" = "点击展开/收起编码详情 · 按 ⌃⌥I 隐藏";
 "hud.miniStats.help" = "切换角落性能悬浮条（⌃⌥I）";
+"hud.presentation.help" = "FPS 统计最近一秒实际上屏的远程画面更新。Metal P95 为客户端从写入帧缓冲区到上屏的第 95 百分位耗时，不含网络延迟。速率仅统计编码后的画面数据。";
 "hud.pin.help" = "固定或自动隐藏顶部工具栏（⌃⌥H）";
 "hud.reveal.help" = "悬停顶部边缘或按 ⌃⌥H 显示工具栏";
 "permission.banner.enable" = "启用";
@@ -213,6 +214,7 @@
 "session.scope.thisDevice" = "此设备";
 "session.serverStopped" = "服务已停止";
 "session.status.connected" = "已连接";
+"session.status.waitingFrame" = "正在等待远程桌面画面…";
 "session.status.connecting" = "正在连接…";
 "session.status.disconnected" = "已断开";
 "session.status.initFailed" = "初始化失败";

@@ -157,6 +157,7 @@
 "hud.hidpi.help" = "Alternar entre Retina HiDPI nativo y escala lógica 1x";
 "hud.miniStats.expandHelp" = "Haz clic para expandir/contraer detalles del códec · ⌃⌥I para ocultar";
 "hud.miniStats.help" = "Alternar indicador de rendimiento (⌃⌥I)";
+"hud.presentation.help" = "FPS cuenta las actualizaciones remotas mostradas en el último segundo. Metal P95 mide el tiempo local desde el búfer hasta la pantalla, sin la latencia de red. La tasa solo incluye los datos de imagen codificados.";
 "hud.pin.help" = "Fijar u ocultar automáticamente la barra superior (⌃⌥H)";
 "hud.reveal.help" = "Pasa el cursor por el borde superior o pulsa ⌃⌥H para mostrar la barra";
 "permission.banner.enable" = "Activar";
@@ -213,6 +214,7 @@
 "session.scope.thisDevice" = "Este dispositivo";
 "session.serverStopped" = "Servidor detenido";
 "session.status.connected" = "Conectado";
+"session.status.waitingFrame" = "Esperando el escritorio remoto…";
 "session.status.connecting" = "Conectando…";
 "session.status.disconnected" = "Desconectado";
 "session.status.initFailed" = "Error de inicialización";

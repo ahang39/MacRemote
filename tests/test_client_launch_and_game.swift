@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import IOKit.hidsystem
 
 private func check(_ condition: @autoclosure () -> Bool, _ message: String, line: Int = #line) {
     if !condition() {
@@ -11,6 +12,63 @@ private func check(_ condition: @autoclosure () -> Bool, _ message: String, line
 @main
 struct TestClientLaunchAndGame {
     @MainActor static func main() throws {
+        var retry = PresentationRetry()
+        for delay in [16, 32, 64, 128, 256] {
+            let submission = retry.begin()
+            check(retry.failed(submission) == delay, "Retry backs off for a static frame")
+            check(retry.failed(submission) == nil, "Duplicate GPU failure cannot queue a second retry")
+        }
+        let exhausted = retry.begin()
+        check(retry.failed(exhausted) == nil, "An unavailable drawable cannot keep waking the app")
+        let previous = retry.begin()
+        retry.reset()
+        check(retry.failed(previous) == nil, "Late callback from an earlier desktop ignored")
+        let superseded = retry.begin()
+        let current = retry.begin()
+        check(retry.failed(superseded) == nil, "Later submission supersedes the old one")
+        check(retry.failed(current) == 16, "New desktop starts with a prompt retry")
+
+        let presentation = FramePresentationStats()
+        check(presentation.snapshot(now: 2) == .unavailable, "No invented display samples")
+        presentation.record(commitNs: 1_000_000_000, presented: 0)
+        presentation.record(commitNs: 1_000_000_000, presented: 0.9)
+        check(presentation.snapshot(now: 2) == .unavailable, "Skipped and invalid presentations ignored")
+        for ms in 1...20 {
+            presentation.record(commitNs: 1_000_000_000, presented: 1 + Double(ms) / 1000)
+        }
+        let visible = presentation.snapshot(now: 1.5)
+        check(visible.fps == 20 && visible.p95Ms == 19, "Rolling display rate and nearest rank P95")
+        let idle = presentation.snapshot(now: 2.5)
+        check(idle.fps == 0 && idle.p95Ms == nil, "No stale latency after idle")
+        for frame in 1...360 {
+            let commit = UInt64(frame) * 10_000_000 + 3_000_000_000
+            presentation.record(commitNs: commit, presented: Double(commit) / 1e9 + 0.004)
+        }
+        let wrapped = presentation.snapshot(now: 6.605)
+        check(wrapped.fps == 100 && wrapped.p95Ms == 4, "Display sample ring wraps across windows")
+        let restored = FramePresentationStats(visibleSince: 5)
+        restored.record(commitNs: 1_000_000_000, presented: 5.010)
+        let afterRestore = restored.snapshot(now: 5.2)
+        check(afterRestore.fps == 1 && afterRestore.p95Ms == nil, "Exclude time hidden behind windows")
+        restored.record(commitNs: 5_100_000_000, presented: 5.115)
+        check(restored.snapshot(now: 5.2).p95Ms == 15, "Only visible latency contributes to P95")
+        let nextSurface = FramePresentationStats()
+        restored.record(commitNs: 5_200_000_000, presented: 5.217)
+        check(nextSurface.snapshot(now: 5.3) == .unavailable, "Late callback stays with old surface")
+        nextSurface.record(commitNs: 5_300_000_000, presented: 5.320)
+        check(nextSurface.snapshot(now: 6.32).fps == 0, "Window excludes exactly one second ago")
+        check(nextSurface.snapshot(now: 6.32).p95Ms == nil, "Expired samples never report latency")
+
+        var wheel = WheelAccumulator()
+        var total: Int32 = 0
+        for _ in 0..<40 { total += wheel.consume(0.1, precise: true) }
+        check(total == 10, "Sub-unit trackpad deltas accumulate")
+        for _ in 0..<40 { total += wheel.consume(-0.1, precise: true) }
+        check(total == 0, "Reversing a gesture cancels the distance")
+        check(wheel.consume(-4, precise: false) == -120, "Discrete wheel scaling")
+        check(wheel.consume(.infinity, precise: true) == 0, "Ignore invalid scroll deltas")
+        check(wheel.consume(-1e30, precise: true) == -960, "Bound fast scroll bursts")
+
         // 1. Standard Microsoft rdp:// URI parsing (raw and percent-encoded colons)
         let rawURI = "rdp://full%20address=s:203.0.113.42:3390&username=s:CORP%5Calice&gatewayhostname=s:gw.example.com&drivestoredirect=s:*&remoteapplicationmode=i:1"
         let parsed = RDPLaunchRouter.parseURIString(rawURI)
@@ -135,18 +193,51 @@ struct TestClientLaunchAndGame {
         check(!plistText.contains("ms-rd"), "Info.plist MUST NOT register ms-rd")
         check(!plistText.contains("ms-avd"), "Info.plist MUST NOT register ms-avd")
 
+        var motion = PointerMotionFilter()
+        var sends = 0
+        func sendMove(_ x: UInt16, _ y: UInt16, _ time: Double, ok: Bool = true) {
+            motion.forward(x: x, y: y, timestamp: time) {
+                sends += 1
+                return ok
+            }
+        }
+        sendMove(0, 0, 1)
+        sendMove(0, 0, 1.001)
+        check(sends == 1, "Only identical hover events are coalesced")
+        sendMove(1, 0, 1.002)
+        sendMove(1, 1, 1.003, ok: false)
+        sendMove(1, 1, 1.004)
+        check(sends == 4, "Changed positions and retries are immediate")
+        sendMove(1, 1, 1.024)
+        check(sends == 5, "A later hover reasserts the same position")
+        let upperScreen = CGRect(x: -1000, y: 1100, width: 800, height: 600)
+        check(quartzWindowCenter(upperScreen, primaryTop: 1080) == CGPoint(x: -600, y: -320),
+              "Pointer lock on an upper display uses the primary Quartz origin")
+
         // 6. GamePointerAnchorEngine relative delta & edge recenter
         var engine = GamePointerAnchorEngine(width: 1920, height: 1080)
         check(engine.currentPoint == (960, 540), "Starts centered")
 
-        let step1 = engine.applyDelta(dx: 25, dy: -15)
-        check(step1.count == 1 && step1[0] == (985, 525), "Normal delta emits 1 point")
-
-        // Drive past right edge -> must recenter first, then emit delta from center
-        let edgePush = engine.applyDelta(dx: 950, dy: 0)
-        check(edgePush.count == 2, "Edge crossing emits recenter + offset")
-        check(edgePush[0] == (960, 540), "First point recenters to middle")
-        check(edgePush[1].0 > 960, "Second point applies delta from center")
+        var motions = [GamePointerAnchorEngine.Motion]()
+        engine.forwardDelta(dx: 25, dy: -15) { motions.append($0); return true }
+        check(motions.count == 1 && motions[0].center == nil && motions[0].target == (985, 525),
+              "Normal delta emits 1 point")
+        engine.forwardDelta(dx: 950, dy: 0) { motions.append($0); return false }
+        check(engine.currentPoint == (985, 525), "Rejected recenter preserves click coordinates")
+        check(motions.count == 2 && motions[1].center != nil, "Edge crossing enqueues one pair")
+        check(motions[1].center! == (960, 540) && motions[1].target == (1910, 540),
+              "Center precedes offset from center")
+        engine.forwardDelta(dx: 950, dy: 0) { motions.append($0); return true }
+        check(engine.currentPoint == (1910, 540), "Accepted retry advances the anchor")
+        engine.recenter()
+        for _ in 0..<3 {
+            engine.forwardDelta(dx: 0.2, dy: 0) { motions.append($0); return true }
+        }
+        check(motions.count == 4 && engine.currentPoint == (961, 540),
+              "Fractional deltas accumulate without duplicate positions")
+        engine.forwardDelta(dx: .nan, dy: 0) { motions.append($0); return true }
+        engine.forwardDelta(dx: 0, dy: .infinity) { motions.append($0); return true }
+        check(motions.count == 4 && engine.currentPoint == (961, 540), "Invalid deltas ignored")
 
         // 7. GameShortcutPolicy: intercept Cmd+Tab, never intercept Ctrl+Opt+G
         check(GameShortcutPolicy.shouldInterceptSystemShortcut(keyCode: 0x30, flags: .maskCommand), "Intercept Cmd+Tab")
@@ -178,6 +269,38 @@ struct TestClientLaunchAndGame {
         check(expUp.count == 1 && expUp[0] == (0x0E, false), "Cmd+E key up")
         let cmdUp = mapper.handleFlagsChanged(keyCode: 0x37, flags: [], remapEnabled: true)
         check(cmdUp.count == 1 && cmdUp[0] == (0x37, false), "Cmd release after LWin combo emits LWin up")
+
+        // A consumed key equivalent can omit keyUp. Do not leave C or Ctrl
+        // pressed while the next shortcut is dispatched.
+        _ = mapper.handleFlagsChanged(keyCode: 0x37, flags: [.command], remapEnabled: true)
+        _ = mapper.handleKeyDown(keyCode: 0x08, flags: [.command], remapEnabled: true)
+        let switchChord = mapper.handleKeyDown(keyCode: 0x0E, flags: [.command], remapEnabled: true)
+        check(switchChord.count == 4 && switchChord[0] == (0x08, false) &&
+              switchChord[1] == (0x3B, false) && switchChord[2] == (0x37, true) &&
+              switchChord[3] == (0x0E, true), "Release Ctrl+C before Win+E")
+        let endChord = mapper.handleFlagsChanged(keyCode: 0x37, flags: [], remapEnabled: true)
+        check(endChord.count == 2 && endChord[0] == (0x0E, false) && endChord[1] == (0x37, false),
+              "Command release completes a missing keyUp")
+
+        _ = mapper.handleFlagsChanged(keyCode: 0x38, flags: [.shift], remapEnabled: true)
+        _ = mapper.handleFlagsChanged(keyCode: 0x3C, flags: [.shift], remapEnabled: true)
+        let leftUp = mapper.handleFlagsChanged(keyCode: 0x38, flags: [.shift], remapEnabled: true)
+        check(leftUp.count == 1 && leftUp[0] == (0x38, false), "Right Shift held during left release")
+        _ = mapper.handleFlagsChanged(keyCode: 0x3C, flags: [], remapEnabled: true)
+        mapper.reset()
+        let rightOnly = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.shift.rawValue |
+                                              UInt(NX_DEVICERSHIFTKEYMASK))
+        let afterFocus = mapper.handleFlagsChanged(keyCode: 0x38, flags: rightOnly, remapEnabled: true)
+        check(afterFocus.count == 1 && afterFocus[0] == (0x38, false),
+              "Releasing left Shift after focus loss must not create a new press")
+
+        _ = mapper.handleKeyDown(keyCode: 0x08, flags: [.command], remapEnabled: true)
+        check(mapper.handleFlagsChanged(keyCode: 0x3B, flags: [.control, .command], remapEnabled: true).isEmpty,
+              "Physical Control takes over synthetic Control without a second press")
+        let finishCopy = mapper.handleFlagsChanged(keyCode: 0x37, flags: [.control], remapEnabled: true)
+        check(finishCopy.count == 1 && finishCopy[0] == (0x08, false), "Preserve held physical Control")
+        let ctrlUp = mapper.handleFlagsChanged(keyCode: 0x3B, flags: [], remapEnabled: true)
+        check(ctrlUp.count == 1 && ctrlUp[0] == (0x3B, false), "Physical Control releases once")
 
         // Game mode forwards raw Command immediately without Ctrl translation
         let rawCmdDown = mapper.handleFlagsChanged(keyCode: 0x37, flags: [.command], remapEnabled: false)

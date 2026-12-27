@@ -157,6 +157,7 @@
 "hud.hidpi.help" = "切換原生 Retina HiDPI 與 1x 邏輯縮放";
 "hud.miniStats.expandHelp" = "點擊展開/收合編碼詳情 · 按 ⌃⌥I 隱藏";
 "hud.miniStats.help" = "切換角落效能徽章（⌃⌥I）";
+"hud.presentation.help" = "FPS 統計最近一秒實際顯示的遠端畫面更新。Metal P95 為用戶端從寫入影格緩衝區到顯示的第 95 百分位耗時，不含網路延遲。傳輸速率只計算編碼後的畫面資料。";
 "hud.pin.help" = "釘選或自動隱藏頂部工具列（⌃⌥H）";
 "hud.reveal.help" = "游標移至頂部邊緣或按 ⌃⌥H 顯示工具列";
 "permission.banner.enable" = "啟用";
@@ -213,6 +214,7 @@
 "session.scope.thisDevice" = "此裝置";
 "session.serverStopped" = "伺服器已停止";
 "session.status.connected" = "已連線";
+"session.status.waitingFrame" = "正在等待遠端桌面畫面…";
 "session.status.connecting" = "正在連線…";
 "session.status.disconnected" = "已中斷連線";
 "session.status.initFailed" = "初始化失敗";

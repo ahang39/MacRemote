@@ -60,34 +60,37 @@ static void noop_consumer(
     uint32_t height,
     uint32_t strideBytes,
     uint64_t generation,
+    uint64_t commitUptimeNs,
     bool fullRedraw,
     const MRClientDirtyRect *rects,
     size_t rectCount,
     void *userData) {
+    CHECK(commitUptimeNs > 0);
     (void)bgraPixels; (void)width; (void)height; (void)strideBytes;
     (void)generation; (void)fullRedraw; (void)rects; (void)rectCount; (void)userData;
 }
 
-static void test_client_p95_present_latency(void) {
+static void test_client_frame_snapshot(void) {
     MRClientGfxBuffer *gfx = mr_client_gfx_create();
     CHECK(gfx != NULL);
-    /* Before any consume, P95 latency must be -1 (never fabricated). */
-    CHECK(mr_client_gfx_p95_present_ms(gfx) == -1);
+    MRClientGfxSnapshot snapshot;
+    CHECK(mr_client_gfx_try_snapshot(gfx, &snapshot));
+    CHECK(snapshot.framesCommitted == 0);
 
     uint8_t src[8 * 8 * 4];
     memset(src, 0x55, sizeof(src));
     MRClientDirtyRect r = { 0, 0, 8, 8 };
     CHECK(mr_client_gfx_commit_dirty(gfx, src, 8, 8, 32, &r, 1));
-    CHECK(mr_client_gfx_consume(gfx, 0, noop_consumer, NULL));
-    int32_t p95 = mr_client_gfx_p95_present_ms(gfx);
-    CHECK(p95 >= 0 && p95 < 1000);
+    CHECK(mr_client_gfx_try_consume(gfx, 0, noop_consumer, NULL) == MR_GFX_CONSUMED);
+    CHECK(mr_client_gfx_try_snapshot(gfx, &snapshot));
+    CHECK(snapshot.width == 8 && snapshot.height == 8 && snapshot.framesCommitted == 1);
 
     mr_client_gfx_destroy(gfx);
 }
 
 int main(void) {
     test_ultra_120fps_and_three_layer_flow();
-    test_client_p95_present_latency();
+    test_client_frame_snapshot();
     printf("test_three_layer_flow: PASS\n");
     return 0;
 }

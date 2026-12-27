@@ -1,5 +1,6 @@
 #include "rdp_client_gfx.h"
 #include "rdp_client_input.h"
+#include "rdp_client_visibility.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,10 +15,12 @@
     } while (0)
 
 typedef struct {
+    MRClientGfxBuffer *probeBusy;
     uint64_t lastGen;
     bool sawFullRedraw;
     size_t rectCount;
     MRClientDirtyRect rects[MR_CLIENT_GFX_MAX_DIRTY_RECTS];
+    uint8_t cornerPixel;
     uint8_t samplePixel[4];
 } ConsumeCapture;
 
@@ -27,15 +30,28 @@ static void capture_consumer(
     uint32_t height,
     uint32_t strideBytes,
     uint64_t generation,
+    uint64_t commitUptimeNs,
     bool fullRedraw,
     const MRClientDirtyRect *rects,
     size_t rectCount,
     void *userData) {
     ConsumeCapture *cap = (ConsumeCapture *)userData;
+    if (cap->probeBusy) {
+        /* This callback still owns the staging lock. A second draw must
+         * defer without calling its consumer or modifying the active read. */
+        ConsumeCapture nested = {0};
+        CHECK(mr_client_gfx_try_consume(cap->probeBusy, 0, capture_consumer, &nested) == MR_GFX_BUSY);
+        CHECK(nested.lastGen == 0);
+        MRClientGfxSnapshot snapshot = { .width = 42 };
+        CHECK(!mr_client_gfx_try_snapshot(cap->probeBusy, &snapshot));
+        CHECK(snapshot.width == 42);
+    }
     CHECK(bgraPixels != NULL);
+    CHECK(commitUptimeNs > 0);
     CHECK(strideBytes == width * 4u);
     CHECK(height > 0);
     cap->lastGen = generation;
+    cap->cornerPixel = bgraPixels[0];
     cap->sawFullRedraw = fullRedraw;
     cap->rectCount = rectCount;
     for (size_t i = 0; i < rectCount && i < MR_CLIENT_GFX_MAX_DIRTY_RECTS; i++) {
@@ -62,6 +78,38 @@ static bool capture_key(void *ctx, uint8_t scancode, bool extended, bool isDown)
     return true;
 }
 
+static void test_fragmented_damage(void) {
+    MRClientDirtyRect regions[MR_CLIENT_GFX_MAX_DIRTY_RECTS];
+    MRClientDirtyRect points[64];
+    for (int i = 0; i < 32; ++i) {
+        points[i] = (MRClientDirtyRect){ 4 * i, 0, 1, 1 };
+        points[32 + i] = (MRClientDirtyRect){ 3839 - 4 * i, 2159, 1, 1 };
+    }
+    for (size_t batch = 1; batch <= 64; batch *= 2) {
+        size_t count = 0;
+        for (size_t start = 0; start < 64; start += batch) {
+            bool full = false;
+            count = mr_client_gfx_merge_dirty_rects(regions, count, MR_CLIENT_GFX_MAX_DIRTY_RECTS,
+                                                     points + start, batch, 3840, 2160, &full);
+            CHECK(!full && count > 0 && count <= MR_CLIENT_GFX_MAX_DIRTY_RECTS);
+        }
+        int64_t pixels = 0;
+        for (size_t j = 0; j < count; ++j)
+            pixels += (int64_t)regions[j].width * regions[j].height;
+        CHECK(pixels <= 256);
+        for (size_t i = 0; i < 64; ++i) {
+            bool covered = false;
+            for (size_t j = 0; j < count; ++j) {
+                MRClientDirtyRect r = regions[j];
+                if (points[i].x >= r.x && points[i].x < r.x + r.width &&
+                    points[i].y >= r.y && points[i].y < r.y + r.height)
+                    covered = true;
+            }
+            CHECK(covered);
+        }
+    }
+}
+
 static void test_gfx_dirty_and_generation(void) {
     MRClientGfxBuffer *gfx = mr_client_gfx_create();
     CHECK(gfx != NULL);
@@ -85,13 +133,14 @@ static void test_gfx_dirty_and_generation(void) {
     /* First consume sees full redraw because generation changed (0 -> 1). */
     ConsumeCapture cap;
     memset(&cap, 0, sizeof(cap));
-    CHECK(mr_client_gfx_consume(gfx, 0, capture_consumer, &cap));
+    cap.probeBusy = gfx;
+    CHECK(mr_client_gfx_try_consume(gfx, 0, capture_consumer, &cap) == MR_GFX_CONSUMED);
     CHECK(cap.lastGen == gen1);
     CHECK(cap.sawFullRedraw == true);
     CHECK(cap.samplePixel[0] == 0xAA && cap.samplePixel[2] == 0xCC);
 
     /* Nothing dirty -> second consume returns false. */
-    CHECK(!mr_client_gfx_consume(gfx, gen1, capture_consumer, &cap));
+    CHECK(mr_client_gfx_try_consume(gfx, gen1, capture_consumer, &cap) == MR_GFX_IDLE);
 
     /* Partial dirty update with same generation -> partial redraw, overlapping rects merged. */
     MRClientDirtyRect overlapping[2] = {
@@ -100,7 +149,7 @@ static void test_gfx_dirty_and_generation(void) {
     };
     CHECK(mr_client_gfx_commit_dirty(gfx, src, 16, 16, 16 * 4, overlapping, 2));
     memset(&cap, 0, sizeof(cap));
-    CHECK(mr_client_gfx_consume(gfx, gen1, capture_consumer, &cap));
+    CHECK(mr_client_gfx_try_consume(gfx, gen1, capture_consumer, &cap) == MR_GFX_CONSUMED);
     CHECK(cap.sawFullRedraw == false);
     CHECK(cap.rectCount == 1);
     CHECK(cap.rects[0].x == 1 && cap.rects[0].y == 1 &&
@@ -108,9 +157,46 @@ static void test_gfx_dirty_and_generation(void) {
 
     /* Resize bumps generation and triggers full redraw on next commit. */
     CHECK(mr_client_gfx_resize(gfx, 32, 24));
+    CHECK(mr_client_gfx_try_consume(gfx, gen1, capture_consumer, &cap) == MR_GFX_IDLE);
+    MRClientGfxSnapshot snapshot;
+    CHECK(mr_client_gfx_try_snapshot(gfx, &snapshot));
+    CHECK(snapshot.width == 32 && snapshot.height == 24);
     uint64_t gen2 = 0;
     mr_client_gfx_get_state(gfx, &w, &h, &gen2, &frames);
     CHECK(w == 32 && h == 24 && gen2 == gen1 + 1);
+
+    /* Seed the whole resized image, then queue partial paints before drawing.
+     * Poison outside the declared damage to detect redundant full copies. */
+    uint8_t resized[24 * 136];
+    memset(resized, 0x42, sizeof(resized));
+    MRClientDirtyRect corner = { 0, 0, 1, 1 };
+    CHECK(mr_client_gfx_commit_dirty(gfx, resized, 32, 24, 136, &corner, 1));
+    memset(resized, 0x99, sizeof(resized));
+    CHECK(mr_client_gfx_commit_dirty(gfx, resized, 32, 24, 136, &corner, 1));
+    CHECK(mr_client_gfx_try_consume(gfx, gen1, capture_consumer, &cap) == MR_GFX_CONSUMED);
+    CHECK(cap.sawFullRedraw && cap.lastGen == gen2 && cap.samplePixel[0] == 0x42);
+
+    CHECK(mr_client_gfx_commit_dirty(gfx, resized, 32, 24, 136, NULL, 0));
+    MRClientDirtyRect sample = { 3, 2, 1, 1 };
+    resized[2 * 136 + 3 * 4] = 0x73;
+    CHECK(mr_client_gfx_commit_dirty(gfx, resized, 32, 24, 136, &sample, 1));
+    CHECK(mr_client_gfx_try_consume(gfx, gen2, capture_consumer, &cap) == MR_GFX_CONSUMED);
+    CHECK(cap.sawFullRedraw && cap.samplePixel[0] == 0x73);
+    CHECK(mr_client_gfx_try_consume(gfx, gen2, capture_consumer, &cap) == MR_GFX_IDLE);
+
+    /* A row crossing a column must not turn into a whole texture upload. */
+    MRClientDirtyRect cross[] = { { 0, 2, 32, 1 }, { 3, 0, 1, 24 } };
+    CHECK(mr_client_gfx_commit_dirty(gfx, resized, 32, 24, 136, cross, 2));
+    CHECK(mr_client_gfx_try_consume(gfx, gen2, capture_consumer, &cap) == MR_GFX_CONSUMED);
+    CHECK(!cap.sawFullRedraw && cap.rectCount == 2);
+    CHECK(cap.rects[0].height == 1 && cap.rects[1].width == 1);
+
+    /* The bounding box spans the desktop, but the gap must survive. */
+    MRClientDirtyRect bands[] = { { 0, 0, 32, 2 }, { 0, 3, 32, 21 } };
+    memset(resized, 0x55, sizeof(resized));
+    CHECK(mr_client_gfx_commit_dirty(gfx, resized, 32, 24, 136, bands, 2));
+    CHECK(mr_client_gfx_try_consume(gfx, gen2, capture_consumer, &cap) == MR_GFX_CONSUMED);
+    CHECK(cap.cornerPixel == 0x55 && cap.samplePixel[0] == 0x73);
 
     mr_client_gfx_destroy(gfx);
 }
@@ -121,6 +207,27 @@ static bool reject_key(void *ctx, uint8_t scancode, bool extended, bool isDown) 
     (void)extended;
     (void)isDown;
     return false;
+}
+
+static void test_display_visibility(void) {
+    MRDisplayOutput output = {0};
+    const uint64_t hidden = 1000000000ULL;
+    const uint64_t deadline = hidden + 500000000ULL;
+    CHECK(!mr_display_change_due(&output, 0, deadline));
+    CHECK(!mr_display_change_due(&output, hidden, deadline - 1));
+    CHECK(mr_display_change_due(&output, hidden, deadline));
+    mr_display_change_result(&output, true, true, deadline);
+    CHECK(!mr_display_change_due(&output, hidden, deadline + 1));
+    CHECK(mr_display_change_due(&output, 0, deadline + 1));
+    /* A failed resume must be retried even on an idle desktop. */
+    mr_display_change_result(&output, false, false, deadline + 1);
+    CHECK(!mr_display_change_due(&output, 0, deadline + 2));
+    CHECK(mr_display_change_due(&output, 0, deadline + 250000001ULL));
+    mr_display_change_result(&output, false, true, deadline + 250000001ULL);
+    CHECK(!mr_display_change_due(&output, 0, deadline + 250000002ULL));
+    /* Rapid show/hide starts a fresh occlusion interval. */
+    CHECK(!mr_display_change_due(&output, deadline + 250000002ULL, deadline + 250000003ULL));
+    CHECK(mr_display_change_due(&output, hidden, deadline + 500000000ULL));
 }
 
 static void test_wheel_queue(void) {
@@ -268,8 +375,10 @@ static void test_wheel_rotations(void) {
 }
 
 int main(void) {
+    test_display_visibility();
     test_wheel_rotations();
     test_wheel_queue();
+    test_fragmented_damage();
     test_input_queue();
     test_gfx_dirty_and_generation();
     test_input_mapping_and_release_all();

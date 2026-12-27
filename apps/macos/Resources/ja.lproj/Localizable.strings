@@ -157,6 +157,7 @@
 "hud.hidpi.help" = "ネイティブ Retina HiDPI と 1x 論理スケールを切り替え";
 "hud.miniStats.expandHelp" = "クリックでコーデック詳細を展開/折りたたみ · ⌃⌥I で非表示";
 "hud.miniStats.help" = "コーナーパフォーマンス表示を切り替え（⌃⌥I）";
+"hud.presentation.help" = "FPS は直近 1 秒間に表示されたリモート画面の更新回数です。Metal P95 はバッファーへの書き込みから表示までの時間の 95 パーセンタイルで、ネットワーク遅延を含みません。転送速度は符号化された画像データのみを対象とします。";
 "hud.pin.help" = "上部ツールバーを固定または自動非表示（⌃⌥H）";
 "hud.reveal.help" = "上端にカーソルを合わせるか ⌃⌥H でツールバーを表示";
 "permission.banner.enable" = "有効にする";
@@ -213,6 +214,7 @@
 "session.scope.thisDevice" = "このデバイス";
 "session.serverStopped" = "サーバー停止中";
 "session.status.connected" = "接続済み";
+"session.status.waitingFrame" = "リモートデスクトップの表示を待っています…";
 "session.status.connecting" = "接続中…";
 "session.status.disconnected" = "切断済み";
 "session.status.initFailed" = "初期化に失敗";
