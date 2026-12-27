@@ -54,8 +54,27 @@ static void expectLiveAudioMode(unsigned bps, bool preferLossless)
 
 static NSDictionary *sessionResult(void)
 {
+    pthread_mutex_lock(&preferencesLock);
+    dispatch_sync(sessionWriter, ^{});
+    pthread_mutex_unlock(&preferencesLock);
     NSData *data = [NSData dataWithContentsOfFile:sessionStatePath];
     return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+}
+
+static void expectIndependentStreamReads(const rdpShadowClient *client, UINT32 fps, UINT32 capture)
+{
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    // Simulate a slow preferences operation without blocking the test indefinitely.
+    pthread_mutex_lock(&preferencesLock);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        ShadowStreamProfile observed = { 0 };
+        assert(mr_client_preferences_stream_profile(client, &observed));
+        assert(observed.maxFps == fps && mr_client_preferences_capture_max_fps() == capture);
+        dispatch_semaphore_signal(done);
+    });
+    long result = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC));
+    pthread_mutex_unlock(&preferencesLock);
+    assert(result == 0);
 }
 
 static NSString *publishedClient(void)
@@ -130,6 +149,8 @@ static UINT sendWave2(RdpsndServerContext *channel, UINT16 format, const void *b
 {
     assert(channel == soundChannel && format == expectedFormatIndex &&
            timestamp == (UINT16)audioTimestamp);
+    /* A transport callback can consult settings without a global send lock. */
+    assert(mr_remote_audio_volume() > 0);
     if (expectedFormatTag == WAVE_FORMAT_OPUS) {
         assert(size > 0 && size <= 640);
         assert(opus_packet_get_nb_channels(buffer) == 2);
@@ -290,10 +311,17 @@ int main(void)
         assert(packetsSent == 12 && lastPacketBytes == 3840 && bytesSent == 12 * 3840);
 
         /* Switch first client to Low mode live: switches seamlessly to 48 kbps Opus (120 B/pkt). */
+        holdPacket = true;
+        captureFrames(960);
+        holdPacket = false;
+        assert(queuedPacket);
         writeProfiles(@{firstKey: @{@"audioVolume": @25, @"bandwidthMode": @"low"},
                         secondKey: @{@"audioVolume": @70, @"bandwidthMode": @"high"}});
         expectLiveVolume(25);
         expectLiveAudioMode(48000, false);
+        deliverPacket(queuedPacket);
+        queuedPacket = NULL;
+        assert(packetsSent == 12 && bytesSent == 12 * 3840);
         assert(mr_client_preferences_stream_profile(&first, &profile));
         assert(profile.bitrate == 3500000 && profile.maxFps == 30 && profile.pacerBytesPerSec == 165000);
         assert(mr_client_preferences_capture_max_fps() == 30);
@@ -303,6 +331,20 @@ int main(void)
         expectedFormatTag = WAVE_FORMAT_OPUS;
         expectLevels(0.15f, 0.0375f);
         assert(lastPacketBytes == 120);
+
+        /* A stalled listener skips old PCM and resumes on the next fresh packet. */
+        const unsigned beforeStall = packetsSent;
+        const size_t bytesBeforeStall = bytesSent;
+        holdPacket = true;
+        captureFrames(960);
+        holdPacket = false;
+        assert(queuedPacket);
+        usleep(150000);
+        deliverPacket(queuedPacket);
+        queuedPacket = NULL;
+        assert(packetsSent == beforeStall && bytesSent == bytesBeforeStall);
+        captureFrames(960);
+        assert(packetsSent == beforeStall + 1 && bytesSent == bytesBeforeStall + 120);
 
         /* Observe 1 Hz telemetry: combines video rate + audio bytes sent + optional ACK RTT. */
         ShadowStreamStats stats = {
@@ -326,12 +368,44 @@ int main(void)
         assert([session[@"ackRttMs"] intValue] == 78);
         assert([session[@"ackRttP95Ms"] intValue] == 92);
 
+        /* Delay the writer while two reports arrive. Only the latest sample
+         * should wait for disk, and neither callback should wait for it. */
+        dispatch_semaphore_t resumeWriter = dispatch_semaphore_create(0);
+        dispatch_async(sessionWriter, ^{
+            long timedOut = dispatch_semaphore_wait(
+                resumeWriter, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
+            assert(timedOut == 0);
+        });
+        stats.videoFps = 19;
+        mr_client_preferences_observe_stats(&first, &stats);
+        stats.videoFps = 23;
+        mr_client_preferences_observe_stats(&first, &stats);
+        pthread_mutex_lock(&pendingStateLock);
+        assert([pendingState[@"fps"] intValue] == 23);
+        pthread_mutex_unlock(&pendingStateLock);
+        dispatch_semaphore_signal(resumeWriter);
+        assert([sessionResult()[@"fps"] intValue] == 23);
+
         /* Second client connects in High mode -> capture FPS raises to 60 for second client. */
         mr_client_preferences_connect(&second);
         assert(mr_remote_audio_volume() == 25);
         assert(mr_client_preferences_capture_max_fps() == 60);
         assert(mr_client_preferences_stream_profile(&second, &profile));
         assert(profile.maxFps == 60 && profile.pacerBytesPerSec == 0);
+        expectIndependentStreamReads(&first, 30, 60);
+        expectIndependentStreamReads(&second, 60, 60);
+
+        /* A route change must not ratchet down the selected profile. */
+        ShadowStreamStats pressure = { .codec = "h264", .hasAckRtt = 1, .ackRttP95Ms = 5 };
+        mr_client_preferences_observe_stats(&second, &pressure);
+        pressure.ackRttP95Ms = 80;
+        for (unsigned i = 0; i < 8; ++i)
+            mr_client_preferences_observe_stats(&second, &pressure);
+        assert(mr_client_preferences_stream_profile(&second, &profile));
+        assert(profile.maxFps == 60 && profile.bitrate == 100000000 && profile.maxInFlight == 8);
+        assert(mr_client_preferences_capture_max_fps() == 60);
+        assert(mr_client_preferences_stream_profile(&first, &profile));
+        assert(profile.maxFps == 30 && profile.bitrate == 3500000);
 
         // Simulate a long-lived FreeRDP worker without draining the caller's
         // pool. Allow background noise, but not one retained key per poll.
@@ -374,7 +448,10 @@ int main(void)
         assert(bytesSent == mutedBytes && packetsSent == mutedPackets);
         captureFrames(480);
         assert(bytesSent == mutedBytes + 120 && packetsSent == mutedPackets + 1);
+        first.rdpsnd = NULL; /* Shadow frees the channel before ClientDisconnect. */
         mr_remote_audio_detach(&first);
+        captureFrames(960); /* A late callback must not recreate a detached stream. */
+        assert(bytesSent == mutedBytes + 120 && packetsSent == mutedPackets + 1);
 
         /* 2. Windows mstsc client (AAC-MS at idx 0, PCM at idx 1):
          * High mode -> lossless 48 kHz PCM (idx 1, 3840 B/pkt);
@@ -396,12 +473,13 @@ int main(void)
             { WAVE_FORMAT_AAC_MS, 2, 44100, 16000, 4, 16, 0, NULL },
             { WAVE_FORMAT_PCM, 2, 48000, 192000, 4, 16, 0, NULL },
         };
-        RdpsndServerContext aacRdpsnd = { 0 };
-        aacRdpsnd.clientVersion = 8;
-        aacRdpsnd.client_formats = mstscFormats;
-        aacRdpsnd.num_client_formats = 2;
-        aacRdpsnd.SendSamples2 = sendWave2;
-        second.rdpsnd = soundChannel = &aacRdpsnd;
+        /* Reuse the previous address with different negotiated formats. */
+        rdpsnd = (RdpsndServerContext){ 0 };
+        rdpsnd.clientVersion = 8;
+        rdpsnd.client_formats = mstscFormats;
+        rdpsnd.num_client_formats = 2;
+        rdpsnd.SendSamples2 = sendWave2;
+        second.rdpsnd = soundChannel = &rdpsnd;
         mr_remote_audio_attach(&second);
 
         /* Disconnect primary -> second client becomes primary (High mode, lossless PCM, 16bpp). */
@@ -411,6 +489,7 @@ int main(void)
         };
         mr_client_preferences_observe_stats(&second, &legacyStats);
         mr_client_preferences_disconnect(&first);
+        expectIndependentStreamReads(&first, 60, 60); /* Disconnected address uses the default. */
         assert(mr_remote_audio_volume() == 70);
         assert(mr_remote_audio_bitrate() == 128000);
         assert(mr_remote_audio_prefer_lossless());
@@ -431,6 +510,8 @@ int main(void)
         writeProfiles(@{secondKey: @{@"audioVolume": @70, @"bandwidthMode": @"low"}});
         expectLiveAudioMode(48000, false);
         packetsSent = 0;
+        assert(mr_client_preferences_stream_profile(&second, &profile));
+        assert(profile.maxFps == 30 && profile.bitrate == 3500000);
         expectedFormatIndex = 0;
         expectedFormatTag = WAVE_FORMAT_AAC_MS;
         expectLevels(0.42f, 0.105f);
@@ -439,16 +520,21 @@ int main(void)
         /* Switch mstsc client back to High mode: live switch back to lossless PCM (idx 1). */
         writeProfiles(@{secondKey: @{@"audioVolume": @70, @"bandwidthMode": @"high"}});
         expectLiveAudioMode(128000, true);
+        assert(mr_client_preferences_stream_profile(&second, &profile));
+        assert(profile.maxFps == 60 && profile.bitrate == 100000000);
         expectedFormatIndex = 1;
         expectedFormatTag = WAVE_FORMAT_PCM;
         expectLevels(0.42f, 0.105f);
         assert(lastPacketBytes == 3840);
         mr_remote_audio_detach(&second);
 
+        mr_client_preferences_observe_stats(&second, &legacyStats);
         mr_client_preferences_disconnect(&second);
         assert(mr_remote_audio_volume() == 0);
         assert([publishedClient() isEqual:secondKey]);
         assert(!sessionResult());
+        mr_client_preferences_default_bandwidth(MR_BANDWIDTH_LOW);
+        expectIndependentStreamReads(&second, 30, 30);
 
         mr_client_preferences_shutdown();
         opus_decoder_destroy(opusDecoder);

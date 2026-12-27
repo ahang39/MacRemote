@@ -1,0 +1,17 @@
+diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
+index f9face4..200a2b7 100644
+--- a/server/shadow/shadow_client.c
++++ b/server/shadow/shadow_client.c
+@@ -4486,6 +4486,12 @@
+ 	{
+ 		rdpShadowClient* client = (rdpShadowClient*)ArrayList_GetItem(server->clients, index);
+ 
++		/* Bound retained PCM for a stalled sound thread. Skip before taking a client
++		 * reference, leaving other listeners and control messages unaffected. */
++		if ((type == SHADOW_MSG_OUT_AUDIO_OUT_SAMPLES_ID) && client && client->SoundQueue &&
++		    (MessageQueue_Size(client->SoundQueue) >= 8))
++			continue;
++
+ 		if (shadow_client_dispatch_msg(client, &message))
+ 		{
+ 			count++;

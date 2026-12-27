@@ -101,6 +101,7 @@ target_link_libraries(test-device-display-memory PRIVATE
   "-framework Foundation" "-framework ApplicationServices")
 
 macremote_test(client-preferences-audio tests/test_client_preferences.m src/stream/stream_profile.c)
+set_tests_properties(client-preferences-audio PROPERTIES TIMEOUT 30)
 target_include_directories(test-client-preferences-audio PRIVATE
   "${src}/server/shadow" "${src}/server/shadow/Mac")
 target_link_libraries(test-client-preferences-audio PRIVATE remote-audio "-framework Foundation")

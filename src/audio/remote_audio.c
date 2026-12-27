@@ -21,6 +21,7 @@ enum {
     minBitrate = 24000,
     maxBitrate = 256000,
     framesPerPacket = sampleRate / 50,
+    maxQueueAgeMs = 5 * framesPerPacket * 1000 / sampleRate,
     maxOpusBytes = maxBitrate / 8 / 50,
     maxAacBytes = 2048,
     pcmFrameBytes = channels * sizeof(int16_t),
@@ -42,7 +43,8 @@ typedef struct {
     uint64_t generation;
     unsigned bitrate;
     bool preferLossless;
-    UINT32 timestamp;
+    UINT64 createdAtMs;
+    uint64_t sequence;
     float pcm[framesPerPacket * channels];
 } AudioPacket;
 
@@ -54,6 +56,7 @@ typedef struct {
 } ResolvedFormat;
 
 typedef struct ClientAudioStream {
+    const rdpShadowClient *owner;
     RdpsndServerContext *channel;
     psRdpsndServerSendSamples fallbackSendSamples;
     bool formatsResolved;
@@ -61,6 +64,8 @@ typedef struct ClientAudioStream {
     ResolvedFormat compressed;
     UINT16 activeFormatTag;
     UINT16 activeFormatIndex;
+    bool resetPending;
+    uint64_t lastSequence;
     uint64_t generation;
     unsigned bitrate;
     OpusEncoder *opus;
@@ -106,6 +111,7 @@ static ClientAudioStream *streams;
 
 static struct {
     uint64_t generation;
+    uint64_t sequence;
     size_t frames;
     float gain;
     UINT64 lastAudible;
@@ -132,12 +138,16 @@ unsigned mr_remote_audio_volume(void)
     return readSettings().volume;
 }
 
-void mr_remote_audio_set_volume(unsigned percent)
+void mr_remote_audio_configure(unsigned percent, unsigned bps, bool preferLossless)
 {
+    const unsigned clamped = clampBitrate(bps);
     pthread_mutex_lock(&settingsLock);
-    if ((settings.volume == 0) != (percent == 0))
+    if ((settings.volume == 0) != (percent == 0) ||
+        settings.bitrate != clamped || settings.preferLossless != preferLossless)
         ++settings.generation;
     settings.volume = percent;
+    settings.bitrate = clamped;
+    settings.preferLossless = preferLossless;
     pthread_mutex_unlock(&settingsLock);
 }
 
@@ -146,24 +156,9 @@ unsigned mr_remote_audio_bitrate(void)
     return readSettings().bitrate;
 }
 
-void mr_remote_audio_set_bitrate(unsigned bps)
-{
-    const unsigned clamped = clampBitrate(bps);
-    pthread_mutex_lock(&settingsLock);
-    settings.bitrate = clamped;
-    pthread_mutex_unlock(&settingsLock);
-}
-
 bool mr_remote_audio_prefer_lossless(void)
 {
     return readSettings().preferLossless;
-}
-
-void mr_remote_audio_set_prefer_lossless(bool preferLossless)
-{
-    pthread_mutex_lock(&settingsLock);
-    settings.preferLossless = preferLossless;
-    pthread_mutex_unlock(&settingsLock);
 }
 
 uint64_t mr_remote_audio_take_bytes_sent(void)
@@ -198,20 +193,22 @@ static void freeAllStreams(void)
     }
 }
 
-static ClientAudioStream *findOrCreateStream(RdpsndServerContext *channel,
-                                             psRdpsndServerSendSamples fallback)
+static ClientAudioStream *findStream(RdpsndServerContext *channel,
+                                     const rdpShadowClient *attachingClient,
+                                     psRdpsndServerSendSamples fallback)
 {
     pthread_mutex_lock(&streamsLock);
     for (ClientAudioStream *node = streams; node; node = node->next) {
-        if (node->channel == channel) {
+        if (node->channel == channel && (!attachingClient || node->owner == attachingClient)) {
             if (fallback && !node->fallbackSendSamples)
                 node->fallbackSendSamples = fallback;
             pthread_mutex_unlock(&streamsLock);
             return node;
         }
     }
-    ClientAudioStream *created = calloc(1, sizeof(*created));
+    ClientAudioStream *created = attachingClient ? calloc(1, sizeof(*created)) : NULL;
     if (created) {
+        created->owner = attachingClient;
         created->channel = channel;
         created->fallbackSendSamples = fallback;
         created->next = streams;
@@ -448,20 +445,36 @@ static OSStatus provideAacInput(AudioConverterRef converter, UInt32 *ioNumberDat
     return noErr;
 }
 
-static UINT submitWave2Locked(RdpsndServerContext *channel, UINT16 formatIndex,
-                              uint64_t packetGeneration, const void *payload, size_t length,
-                              UINT16 timestamp, UINT32 audioTimestamp)
+/* Drop only for the delayed listener. Reset buffered codec input on its next fresh packet. */
+static bool packetIsFresh(ClientAudioStream *stream, const AudioPacket *packet)
 {
+    if (GetTickCount64() - packet->createdAtMs < maxQueueAgeMs)
+        return true;
+    stream->resetPending = true;
+    return false;
+}
+
+/* Recheck after encoding. The snapshot admits one submission per listener;
+ * an in-flight callback must never hold up capture or another listener. */
+static bool canSubmit(ClientAudioStream *stream, const AudioPacket *packet)
+{
+    const AudioSettings current = readSettings();
+    return current.volume && current.generation == packet->generation && packetIsFresh(stream, packet);
+}
+
+static UINT submitWave2(ClientAudioStream *stream, UINT16 formatIndex,
+                              const AudioPacket *packet, const void *payload, size_t length,
+                              UINT16 timestamp)
+{
+    RdpsndServerContext *channel = stream->channel;
     UINT result = CHANNEL_RC_OK;
-    pthread_mutex_lock(&settingsLock);
-    if (settings.volume && packetGeneration == settings.generation &&
-        channel->clientVersion >= wave2Version && channel->SendSamples2 && length > 0) {
+    if (channel->clientVersion >= wave2Version && channel->SendSamples2 && length > 0 &&
+        canSubmit(stream, packet)) {
         result = channel->SendSamples2(channel, formatIndex, payload, length, timestamp,
-                                       audioTimestamp);
+                                       (UINT32)packet->createdAtMs);
         if (result == CHANNEL_RC_OK)
             atomic_fetch_add_explicit(&audioBytesSent, length, memory_order_relaxed);
     }
-    pthread_mutex_unlock(&settingsLock);
     return result;
 }
 
@@ -487,8 +500,8 @@ static UINT sendPacket(RdpsndServerContext *channel, const void *buffer, size_t 
     if (!current.volume || packet->generation != current.generation)
         return CHANNEL_RC_OK;
 
-    ClientAudioStream *stream = findOrCreateStream(channel, NULL);
-    if (!stream || !resolveClientFormats(stream, channel))
+    ClientAudioStream *stream = findStream(channel, NULL, NULL);
+    if (!stream || !packetIsFresh(stream, packet) || !resolveClientFormats(stream, channel))
         return CHANNEL_RC_OK;
 
     const ResolvedFormat *chosen = selectFormatForPacket(stream, packet->preferLossless);
@@ -498,7 +511,11 @@ static UINT sendPacket(RdpsndServerContext *channel, const void *buffer, size_t 
     const bool generationChanged = stream->generation != packet->generation;
     const bool formatChanged =
         stream->activeFormatTag != chosen->tag || stream->activeFormatIndex != chosen->index;
-    if (generationChanged || formatChanged) {
+    /* Shadow skips a full listener queue before dispatch. Detect that gap here too. */
+    const bool skipped = stream->lastSequence + 1 != packet->sequence;
+    stream->lastSequence = packet->sequence;
+    if (generationChanged || formatChanged || stream->resetPending || skipped) {
+        stream->resetPending = false;
         if (stream->opus)
             (void)opus_encoder_ctl(stream->opus, OPUS_RESET_STATE);
         if (stream->aac)
@@ -529,8 +546,7 @@ static UINT sendPacket(RdpsndServerContext *channel, const void *buffer, size_t 
                                              encoded, maxBytes);
         if (length <= 0 || (size_t)length > sizeof(encoded))
             return CHANNEL_RC_OK;
-        return submitWave2Locked(channel, chosen->index, packet->generation,
-                                 encoded, (size_t)length, timestamp, packet->timestamp);
+        return submitWave2(stream, chosen->index, packet, encoded, (size_t)length, timestamp);
     }
 
     if (chosen->tag == WAVE_FORMAT_AAC_MS) {
@@ -557,10 +573,8 @@ static UINT sendPacket(RdpsndServerContext *channel, const void *buffer, size_t 
                 stream->aac, provideAacInput, &input, &ioPackets, &outBuffers, &pktDesc);
             if (ioPackets > 0 && pktDesc.mDataByteSize > 0 &&
                 pktDesc.mDataByteSize <= sizeof(encoded)) {
-                const UINT rc = submitWave2Locked(channel, chosen->index,
-                                                  packet->generation, encoded,
-                                                  (size_t)pktDesc.mDataByteSize,
-                                                  timestamp, packet->timestamp);
+                const UINT rc = submitWave2(stream, chosen->index, packet, encoded,
+                                                  (size_t)pktDesc.mDataByteSize, timestamp);
                 if (rc != CHANNEL_RC_OK)
                     return rc;
             }
@@ -577,19 +591,15 @@ static UINT sendPacket(RdpsndServerContext *channel, const void *buffer, size_t 
         int16_t pcm16[framesPerPacket * channels];
         convertFloatToPcm16(packet->pcm, pcm16, framesPerPacket * channels);
         if (channel->clientVersion >= wave2Version) {
-            return submitWave2Locked(channel, chosen->index, packet->generation,
-                                     pcm16, sizeof(pcm16), timestamp, packet->timestamp);
+            return submitWave2(stream, chosen->index, packet, pcm16, sizeof(pcm16), timestamp);
         }
         UINT result = CHANNEL_RC_OK;
-        pthread_mutex_lock(&settingsLock);
-        if (settings.volume && packet->generation == settings.generation &&
-            stream->fallbackSendSamples) {
+        if (stream->fallbackSendSamples && canSubmit(stream, packet)) {
             channel->selected_client_format = chosen->index;
             result = stream->fallbackSendSamples(channel, pcm16, framesPerPacket, timestamp);
             if (result == CHANNEL_RC_OK)
                 atomic_fetch_add_explicit(&audioBytesSent, sizeof(pcm16), memory_order_relaxed);
         }
-        pthread_mutex_unlock(&settingsLock);
         return result;
     }
 
@@ -602,19 +612,21 @@ void mr_remote_audio_attach(rdpShadowClient *client)
         return;
     psRdpsndServerSendSamples fallback =
         client->rdpsnd->SendSamples == sendPacket ? NULL : client->rdpsnd->SendSamples;
-    (void)findOrCreateStream(client->rdpsnd, fallback);
+    (void)findStream(client->rdpsnd, client, fallback);
+    /* Even on allocation failure, never pass our private AudioPacket to the PCM sender. */
     client->rdpsnd->SendSamples = sendPacket;
 }
 
 void mr_remote_audio_detach(rdpShadowClient *client)
 {
-    if (!client || !client->rdpsnd)
+    /* Shadow joins the sound thread and clears rdpsnd before ClientDisconnect. */
+    if (!client)
         return;
     ClientAudioStream *removed = NULL;
     pthread_mutex_lock(&streamsLock);
     ClientAudioStream **cursor = &streams;
     while (*cursor) {
-        if ((*cursor)->channel == client->rdpsnd) {
+        if ((*cursor)->owner == client) {
             removed = *cursor;
             *cursor = removed->next;
             break;
@@ -661,7 +673,8 @@ static void emitPacket(rdpShadowServer *server, AudioSettings current)
     packet->generation = current.generation;
     packet->bitrate = current.bitrate;
     packet->preferLossless = current.preferLossless;
-    packet->timestamp = (UINT32)now;
+    packet->createdAtMs = now;
+    packet->sequence = ++capture.sequence;
     memcpy(packet->pcm, capture.pcm, sizeof(packet->pcm));
     packet->message.common.Free = freePacket;
     packet->message.audio_format = &pcmSourceFormat;

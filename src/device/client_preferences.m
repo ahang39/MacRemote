@@ -8,6 +8,7 @@
 #include <winpr/sysinfo.h>
 #include <math.h>
 #include <pthread.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -16,6 +17,9 @@ static NSString *directory;
 static NSString *preferencesPath;
 static NSString *activeClientPath;
 static NSString *sessionStatePath;
+static dispatch_queue_t sessionWriter;
+static pthread_mutex_t pendingStateLock = PTHREAD_MUTEX_INITIALIZER;
+static NSDictionary *pendingState;
 static NSMutableArray<NSValue *> *connectedClients;
 static NSMutableDictionary<NSValue *, NSMutableDictionary *> *sessionByClient;
 static NSMutableDictionary<NSValue *, NSNumber *> *bandwidthByClient;
@@ -25,6 +29,37 @@ static MRBandwidthMode defaultBandwidth = MR_BANDWIDTH_HIGH;
 static MRBandwidthMode activeBandwidth = MR_BANDWIDTH_HIGH;
 static UINT64 lastAudioSampleTick;
 static dispatch_source_t profileChanges;
+
+// Client addresses map to static profiles. The frame path never waits for
+// preference parsing, audio reconfiguration or disk I/O.
+static pthread_mutex_t streamLock = PTHREAD_MUTEX_INITIALIZER;
+static CFDictionaryRef streamProfiles;
+static MRBandwidthMode streamDefault = MR_BANDWIDTH_HIGH;
+static UINT32 captureMaxFps;
+
+static void publishStreamProfiles(void)
+{
+    CFMutableDictionaryRef next = connectedClients.count
+        ? CFDictionaryCreateMutable(NULL, 0, NULL, NULL) : NULL;
+    UINT32 maxFps = 0;
+    for (NSValue *identity in connectedClients) {
+        NSNumber *saved = bandwidthByClient[identity];
+        MRBandwidthMode mode = saved ? (MRBandwidthMode)saved.intValue : defaultBandwidth;
+        const MRStreamProfile *profile = mr_stream_profile_get(mode);
+        if (next)
+            CFDictionarySetValue(next, identity.pointerValue, profile);
+        if (profile->maxFps > maxFps)
+            maxFps = profile->maxFps;
+    }
+    pthread_mutex_lock(&streamLock);
+    CFDictionaryRef previous = streamProfiles;
+    streamProfiles = next;
+    streamDefault = defaultBandwidth;
+    captureMaxFps = maxFps ? maxFps : mr_stream_profile_get(defaultBandwidth)->maxFps;
+    pthread_mutex_unlock(&streamLock);
+    if (previous)
+        CFRelease(previous);
+}
 
 static NSString *clientKey(NSString *identifier)
 {
@@ -99,7 +134,14 @@ static void publishClient(NSString *key, BOOL connected)
         fprintf(stderr, "[MacRemote preferences] could not publish client selection\n");
 }
 
-static void publishSessionState(rdpShadowClient *client)
+static void writeSessionState(NSDictionary *state, NSString *path)
+{
+    NSData *data = [NSJSONSerialization dataWithJSONObject:state options:0 error:nil];
+    if (data && [data writeToFile:path atomically:YES])
+        (void)chmod(path.fileSystemRepresentation, 0600);
+}
+
+static void publishSessionState(rdpShadowClient *client, bool synchronous)
 {
     if (!activeKey || !sessionStatePath || !client) return;
     NSMutableDictionary *state = [sessionByClient[[NSValue valueWithPointer:client]] mutableCopy];
@@ -107,9 +149,28 @@ static void publishSessionState(rdpShadowClient *client)
     state[@"key"] = activeKey;
     state[@"pid"] = @(getpid());
     state[@"mode"] = [NSString stringWithUTF8String:mr_bandwidth_name(activeBandwidth)];
-    NSData *data = [NSJSONSerialization dataWithJSONObject:state options:0 error:nil];
-    if (data && [data writeToFile:sessionStatePath atomically:YES])
-        (void)chmod(sessionStatePath.fileSystemRepresentation, 0600);
+    NSString *path = sessionStatePath;
+    if (synchronous) {
+        dispatch_sync(sessionWriter, ^{ writeSessionState(state, path); });
+        return;
+    }
+    // Only the latest detached snapshot waits behind an in-progress write.
+    // The writer never touches a FreeRDP client or takes preferencesLock.
+    pthread_mutex_lock(&pendingStateLock);
+    const bool scheduled = pendingState != nil;
+    pendingState = state;
+    pthread_mutex_unlock(&pendingStateLock);
+    if (!scheduled) {
+        dispatch_async(sessionWriter, ^{
+            @autoreleasepool {
+                pthread_mutex_lock(&pendingStateLock);
+                NSDictionary *snapshot = pendingState;
+                pendingState = nil;
+                pthread_mutex_unlock(&pendingStateLock);
+                writeSessionState(snapshot, path);
+            }
+        });
+    }
 }
 
 static struct stat profileVersion(void)
@@ -127,15 +188,15 @@ static void refreshClientBandwidths(NSDictionary *all)
         NSDictionary *profile = profileForKey(all, key);
         bandwidthByClient[identity] = @(effectiveBandwidth(profile));
     }
+    publishStreamProfiles();
 }
 
 static void applyPrimaryPreferences(NSDictionary *profile, bool connected)
 {
     activeBandwidth = connected ? effectiveBandwidth(profile) : defaultBandwidth;
     const MRStreamProfile *stream = mr_stream_profile_get(activeBandwidth);
-    mr_remote_audio_set_bitrate(stream->audioBitrate);
-    mr_remote_audio_set_prefer_lossless(stream->audioPreferLossless);
-    mr_remote_audio_set_volume(connected ? effectiveVolume(profile) : 0);
+    mr_remote_audio_configure(connected ? effectiveVolume(profile) : 0,
+                              stream->audioBitrate, stream->audioPreferLossless);
 }
 
 static void selectPrimary(bool restoreDisplay)
@@ -144,8 +205,12 @@ static void selectPrimary(bool restoreDisplay)
     rdpShadowClient *client = connectedClients.firstObject.pointerValue;
     activeKey = client ? keyForClient(client) : nil;
 
-    if (sessionStatePath)
-        (void)[NSFileManager.defaultManager removeItemAtPath:sessionStatePath error:nil];
+    // Drain the previous primary's writes before removing its session file.
+    if (sessionStatePath) {
+        dispatch_sync(sessionWriter, ^{
+            (void)[NSFileManager.defaultManager removeItemAtPath:sessionStatePath error:nil];
+        });
+    }
     (void)mr_remote_audio_take_bytes_sent();
     lastAudioSampleTick = GetTickCount64();
 
@@ -161,7 +226,7 @@ static void selectPrimary(bool restoreDisplay)
         mr_device_display_clear_capture(directory);
 
     if (activeKey) {
-        publishSessionState(client);
+        publishSessionState(client, true);
         publishClient(activeKey, YES);
     } else if (previousKey) {
         publishClient(previousKey, NO);
@@ -182,7 +247,7 @@ static void reloadProfileIfChanged(void)
                 if (all) {
                     refreshClientBandwidths(all);
                     applyPrimaryPreferences(profileForKey(all, activeKey), true);
-                    publishSessionState(connectedClients.firstObject.pointerValue);
+                    publishSessionState(connectedClients.firstObject.pointerValue, true);
                 }
             }
         }
@@ -215,6 +280,7 @@ void mr_client_preferences_init(const char *configPath)
         preferencesPath = [directory stringByAppendingPathComponent:@"display-by-client.json"];
         activeClientPath = [directory stringByAppendingPathComponent:@"rdp-active-client.key"];
         sessionStatePath = [directory stringByAppendingPathComponent:@"rdp-session.json"];
+        sessionWriter = dispatch_queue_create("MacRemote.session.writer", DISPATCH_QUEUE_SERIAL);
         connectedClients = [NSMutableArray array];
         sessionByClient = [NSMutableDictionary dictionary];
         bandwidthByClient = [NSMutableDictionary dictionary];
@@ -228,11 +294,9 @@ void mr_client_preferences_default_bandwidth(MRBandwidthMode mode)
 {
     pthread_mutex_lock(&preferencesLock);
     defaultBandwidth = mode == MR_BANDWIDTH_LOW ? MR_BANDWIDTH_LOW : MR_BANDWIDTH_HIGH;
+    publishStreamProfiles();
     if (connectedClients.count == 0) {
-        activeBandwidth = defaultBandwidth;
-        const MRStreamProfile *stream = mr_stream_profile_get(defaultBandwidth);
-        mr_remote_audio_set_bitrate(stream->audioBitrate);
-        mr_remote_audio_set_prefer_lossless(stream->audioPreferLossless);
+        applyPrimaryPreferences(nil, false);
     }
     pthread_mutex_unlock(&preferencesLock);
 }
@@ -258,6 +322,7 @@ void mr_client_preferences_connect(rdpShadowClient *client)
             NSDictionary *all = loadAllProfiles();
             NSString *key = keyForClient(client);
             bandwidthByClient[identity] = @(effectiveBandwidth(profileForKey(all, key)));
+            publishStreamProfiles();
         }
         pthread_mutex_unlock(&preferencesLock);
     }
@@ -274,6 +339,8 @@ void mr_client_preferences_disconnect(rdpShadowClient *client)
         [bandwidthByClient removeObjectForKey:identity];
         if (wasPrimary)
             selectPrimary(false);
+        else
+            publishStreamProfiles();
         pthread_mutex_unlock(&preferencesLock);
     }
 }
@@ -282,29 +349,14 @@ BOOL mr_client_preferences_stream_profile(const rdpShadowClient *client, ShadowS
 {
     if (!out)
         return FALSE;
-    // FreeRDP's long-lived worker can poll several times per frame.
-    // Reuse the connection's key instead of boxing a pointer on every poll.
-    MRBandwidthMode mode;
-    @autoreleasepool {
-        pthread_mutex_lock(&preferencesLock);
-        mode = defaultBandwidth;
-        for (NSValue *identity in connectedClients) {
-            if (identity.pointerValue != client)
-                continue;
-            NSNumber *saved = bandwidthByClient[identity];
-            if (saved)
-                mode = (MRBandwidthMode)[saved intValue];
-            else if (identity == connectedClients.firstObject)
-                mode = activeBandwidth;
-            break;
-        }
-        pthread_mutex_unlock(&preferencesLock);
-    }
-
-    const MRStreamProfile *src = mr_stream_profile_get(mode);
+    pthread_mutex_lock(&streamLock);
+    const MRStreamProfile *src = client && streamProfiles
+        ? CFDictionaryGetValue(streamProfiles, client) : NULL;
+    if (!src) src = mr_stream_profile_get(streamDefault);
+    pthread_mutex_unlock(&streamLock);
     out->bitrate = src->h264Bitrate;
-    out->maxFps = src->maxFps;
     out->maxInFlight = src->maxInFlight;
+    out->maxFps = src->maxFps;
     out->pacerBytesPerSec = src->pacerBytesPerSec;
     out->pacerBurstBytes = src->pacerBurstBytes;
     out->refineDelayMs = src->refineDelayMs;
@@ -314,18 +366,9 @@ BOOL mr_client_preferences_stream_profile(const rdpShadowClient *client, ShadowS
 
 UINT32 mr_client_preferences_capture_max_fps(void)
 {
-    pthread_mutex_lock(&preferencesLock);
-    UINT32 maxFps = 0;
-    for (NSValue *identity in connectedClients) {
-        NSNumber *saved = bandwidthByClient[identity];
-        const MRBandwidthMode mode = saved ? (MRBandwidthMode)[saved intValue] : defaultBandwidth;
-        const UINT32 fps = mr_stream_profile_get(mode)->maxFps;
-        if (fps > maxFps)
-            maxFps = fps;
-    }
-    if (maxFps == 0)
-        maxFps = mr_stream_profile_get(defaultBandwidth)->maxFps;
-    pthread_mutex_unlock(&preferencesLock);
+    pthread_mutex_lock(&streamLock);
+    const UINT32 maxFps = captureMaxFps ? captureMaxFps : mr_stream_profile_get(streamDefault)->maxFps;
+    pthread_mutex_unlock(&streamLock);
     return maxFps;
 }
 
@@ -365,7 +408,7 @@ void mr_client_preferences_observe_stats(const rdpShadowClient *client,
                 [state removeObjectForKey:@"ackRttP95Ms"];
             }
             if (isPrimary)
-                publishSessionState(connectedClients.firstObject.pointerValue);
+                publishSessionState(connectedClients.firstObject.pointerValue, false);
         }
         pthread_mutex_unlock(&preferencesLock);
     }
