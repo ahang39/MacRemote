@@ -44,7 +44,11 @@ NSData *mr_clipboard_png_from_pasteboard(NSPasteboard *pasteboard)
 {
     NSData *png = [pasteboard dataForType:NSPasteboardTypePNG];
     if (png) return png;
-    NSData *tiff = [pasteboard dataForType:NSPasteboardTypeTIFF];
+    return mr_clipboard_png_from_tiff([pasteboard dataForType:NSPasteboardTypeTIFF]);
+}
+
+NSData *mr_clipboard_png_from_tiff(NSData *tiff)
+{
     if (!tiff) return nil;
     NSBitmapImageRep *image = [NSBitmapImageRep imageRepWithData:tiff];
     return [image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];

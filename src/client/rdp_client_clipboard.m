@@ -35,6 +35,7 @@ typedef struct {
     BOOL serverStreamFileClipEnabled;
     BOOL serverCanLockClipData;
     NSInteger lastObservedChangeCount;
+    BOOL preparingLocal; /* Main queue only. At most one directory scan or TIFF conversion. */
     uint64_t generation;
 
     uint32_t nextClipDataId;
@@ -176,6 +177,7 @@ static BOOL send_client_file_contents_request(MRClientClipboardState *state,
 }
 
 static UINT send_client_format_list(MRClientClipboardState *state,
+                                    uint64_t generation,
                                     BOOL hasText,
                                     BOOL hasImage,
                                     BOOL hasFiles,
@@ -226,7 +228,10 @@ static UINT send_client_format_list(MRClientClipboardState *state,
     list.formats = count > 0 ? formats : NULL;
 
     pthread_mutex_lock(&state->channelLock);
-    CliprdrClientContext *ctx = state->destroyed ? NULL : state->context;
+    pthread_mutex_lock(&state->stateLock);
+    BOOL current = !state->destroyed && state->monitorReady && state->generation == generation;
+    CliprdrClientContext *ctx = current ? state->context : NULL;
+    pthread_mutex_unlock(&state->stateLock);
     UINT rc = CHANNEL_RC_OK;
     if (ctx && ctx->ClientFormatList)
         rc = ctx->ClientFormatList(ctx, &list);
@@ -234,17 +239,75 @@ static UINT send_client_format_list(MRClientClipboardState *state,
     return rc;
 }
 
-static void sync_local_on_main(MRClientClipboardState *state, BOOL forceOffer)
+static void publish_local_on_main(MRClientClipboardState *state, NSPasteboard *pb,
+                                  NSInteger change, uint64_t generation,
+                                  NSString *text, NSData *png, MRClipboardLocalFileSet *files)
+{
+    if (pb.changeCount != change)
+        return;
+    pthread_mutex_lock(&state->stateLock);
+    BOOL valid = !state->destroyed && state->monitorReady && state->generation == generation;
+    if (valid) {
+        state.localTextSnapshot = text;
+        state.localPngSnapshot = png;
+        state.localFileSnapshot = files;
+    }
+    pthread_mutex_unlock(&state->stateLock);
+    if (valid)
+        (void)send_client_format_list(state, generation, text != nil, png != nil,
+                                      files != nil, files.hasSingleImageFile);
+}
+
+static void sync_local_on_main(MRClientClipboardState *state, NSPasteboard *pb, BOOL forceOffer);
+
+static void prepare_text_image_on_main(MRClientClipboardState *state, NSPasteboard *pb,
+                                       NSInteger change, uint64_t generation)
+{
+    pthread_mutex_lock(&state->stateLock);
+    BOOL valid = !state->destroyed && state->monitorReady && state->generation == generation;
+    pthread_mutex_unlock(&state->stateLock);
+    if (!valid || pb.changeCount != change)
+        return;
+
+    NSArray<NSPasteboardType> *types = pb.types;
+    NSString *text = [types containsObject:NSPasteboardTypeString]
+        ? [pb stringForType:NSPasteboardTypeString] : nil;
+    if (!text.length)
+        text = nil;
+    NSData *png = [types containsObject:NSPasteboardTypePNG] ? [pb dataForType:NSPasteboardTypePNG] : nil;
+    NSData *tiff = !png && [types containsObject:NSPasteboardTypeTIFF]
+        ? [pb dataForType:NSPasteboardTypeTIFF] : nil;
+    if (!tiff) {
+        publish_local_on_main(state, pb, change, generation, text, png, nil);
+        return;
+    }
+    state->preparingLocal = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            NSData *image = mr_clipboard_png_from_tiff(tiff);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                state->preparingLocal = NO;
+                publish_local_on_main(state, pb, change, generation, text, image, nil);
+                sync_local_on_main(state, pb, NO);
+            });
+        }
+    });
+}
+
+static void sync_local_on_main(MRClientClipboardState *state, NSPasteboard *pb, BOOL forceOffer)
 {
     @autoreleasepool {
         pthread_mutex_lock(&state->stateLock);
         BOOL ready = (!state->destroyed && state->monitorReady);
         NSInteger lastObserved = state->lastObservedChangeCount;
+        BOOL allowFiles = state->serverStreamFileClipEnabled && state->serverUseLongFormatNames;
+        uint64_t previousGen = state->generation;
         pthread_mutex_unlock(&state->stateLock);
         if (!ready)
             return;
 
-        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        if (!pb)
+            pb = NSPasteboard.generalPasteboard;
         NSInteger currentCount = pb.changeCount;
         if (!forceOffer && currentCount == lastObserved)
             return;
@@ -256,24 +319,25 @@ static void sync_local_on_main(MRClientClipboardState *state, BOOL forceOffer)
             return;
         }
 
-        MRClipboardLocalFileSet *files =
-            [MRClipboardLocalFileSet fileSetFromPasteboard:pb maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS];
-        NSString *text = [pb stringForType:NSPasteboardTypeString];
-        if (text && text.length == 0)
-            text = nil;
-        NSData *png = mr_clipboard_png_from_pasteboard(pb);
+        NSArray<NSPasteboardType> *types = pb.types;
+        BOOL scanFiles = allowFiles && [types containsObject:NSPasteboardTypeFileURL];
+        BOOL convertImage = [types containsObject:NSPasteboardTypeTIFF];
+        /* The active completion rechecks unobserved changes and reconnects.
+         * Plain text can supersede a slow directory immediately. */
+        if (state->preparingLocal && (scanFiles || convertImage))
+            return;
+        NSArray<NSURL *> *urls = scanFiles ? [MRClipboardLocalFileSet fileURLsFromPasteboard:pb] : nil;
+        if (pb.changeCount != currentCount)
+            return;
 
         MRClipboardRemoteFileBatch *batchToCancel = nil;
         pthread_mutex_lock(&state->stateLock);
-        if (state->destroyed || !state->monitorReady) {
+        if (state->destroyed || !state->monitorReady || state->generation != previousGen) {
             pthread_mutex_unlock(&state->stateLock);
             return;
         }
         state->lastObservedChangeCount = currentCount;
-        state->generation++;
-        state.localTextSnapshot = text;
-        state.localPngSnapshot = png;
-        state.localFileSnapshot = files;
+        uint64_t generation = ++state->generation;
         if (!forceOffer && state.remoteFileBatch) {
             batchToCancel = state.remoteFileBatch;
             state.remoteFileBatch = nil;
@@ -283,11 +347,26 @@ static void sync_local_on_main(MRClientClipboardState *state, BOOL forceOffer)
         if (batchToCancel)
             [batchToCancel cancel];
 
-        (void)send_client_format_list(state,
-                                      text != nil,
-                                      png != nil,
-                                      files != nil,
-                                      files != nil && files.hasSingleImageFile);
+        if (!urls.count) {
+            prepare_text_image_on_main(state, pb, currentCount, generation);
+            return;
+        }
+        state->preparingLocal = YES;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            @autoreleasepool {
+                MRClipboardLocalFileSet *files =
+                    [MRClipboardLocalFileSet fileSetFromFileURLs:urls maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    state->preparingLocal = NO;
+                    if (files)
+                        publish_local_on_main(state, pb, currentCount, generation, nil, nil, files);
+                    else
+                        prepare_text_image_on_main(state, pb, currentCount, generation);
+                    if (!state->preparingLocal)
+                        sync_local_on_main(state, pb, NO);
+                });
+            }
+        });
     }
 }
 
@@ -299,7 +378,7 @@ static UINT request_next_remote_format(MRClientClipboardState *state)
     uint32_t lockId = 0;
 
     pthread_mutex_lock(&state->stateLock);
-    if (state->destroyed) {
+    if (state->destroyed || state->generation != state->remoteOfferGen) {
         pthread_mutex_unlock(&state->stateLock);
         return CHANNEL_RC_OK;
     }
@@ -411,13 +490,18 @@ static UINT on_monitor_ready(CliprdrClientContext *context,
 
         pthread_mutex_lock(&state->stateLock);
         BOOL attached = (!state->destroyed && state->context == context);
+        uint64_t generation = state->generation;
         if (attached)
             state->monitorReady = YES;
         pthread_mutex_unlock(&state->stateLock);
 
         if (attached) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                sync_local_on_main(state, YES);
+                pthread_mutex_lock(&state->stateLock);
+                BOOL current = !state->destroyed && state->generation == generation;
+                pthread_mutex_unlock(&state->stateLock);
+                if (current)
+                    sync_local_on_main(state, nil, YES);
             });
         }
         return CHANNEL_RC_OK;
@@ -517,6 +601,8 @@ static UINT on_server_format_data_request(CliprdrClientContext *context,
             return CHANNEL_RC_OK;
 
         NSData *payload = nil;
+        NSString *textToEncode = nil;
+        NSData *pngToEncode = nil;
         MRClipboardLocalFileSet *fileForImage = nil;
         BOOL wantImageDib = NO;
         uint32_t requested = request->requestedFormatId;
@@ -527,7 +613,7 @@ static UINT on_server_format_data_request(CliprdrClientContext *context,
                                  state->serverStreamFileClipEnabled &&
                                  state->serverUseLongFormatNames);
             if (requested == CF_UNICODETEXT && !servingFiles && state.localTextSnapshot) {
-                payload = mr_clipboard_encode_unicode(state.localTextSnapshot);
+                textToEncode = state.localTextSnapshot;
             } else if (requested == MR_CLIENT_CLIPBOARD_PNG_FORMAT) {
                 if (servingFiles && state.localFileSnapshot.hasSingleImageFile)
                     fileForImage = state.localFileSnapshot;
@@ -538,7 +624,7 @@ static UINT on_server_format_data_request(CliprdrClientContext *context,
                     fileForImage = state.localFileSnapshot;
                     wantImageDib = YES;
                 } else if (!servingFiles && state.localPngSnapshot) {
-                    payload = mr_clipboard_dib_from_png(state.localPngSnapshot);
+                    pngToEncode = state.localPngSnapshot;
                 }
             } else if (requested == MR_CLIENT_CLIPBOARD_FILEGROUP_FORMAT) {
                 payload = state.localFileSnapshot.descriptorPayload;
@@ -548,6 +634,10 @@ static UINT on_server_format_data_request(CliprdrClientContext *context,
             }
         }
         pthread_mutex_unlock(&state->stateLock);
+        if (textToEncode)
+            payload = mr_clipboard_encode_unicode(textToEncode);
+        if (pngToEncode)
+            payload = mr_clipboard_dib_from_png(pngToEncode);
         if (!payload && fileForImage) {
             NSData *imgPng = [fileForImage loadSingleImagePNGData];
             payload = wantImageDib ? mr_clipboard_dib_from_png(imgPng) : imgPng;
@@ -568,7 +658,7 @@ static UINT on_server_format_data_request(CliprdrClientContext *context,
         pthread_mutex_lock(&state->channelLock);
         CliprdrClientContext *ctx = state->destroyed ? NULL : state->context;
         UINT rc = CHANNEL_RC_OK;
-        if (ctx && ctx->ClientFormatDataResponse)
+        if (ctx == context && ctx->ClientFormatDataResponse)
             rc = ctx->ClientFormatDataResponse(ctx, &resp);
         pthread_mutex_unlock(&state->channelLock);
         return rc;
@@ -695,7 +785,13 @@ static UINT on_server_format_data_response(CliprdrClientContext *context,
             return CHANNEL_RC_OK;
         }
 
+        /* Decode borrowed wire data on this callback thread, without making
+         * the main pasteboard poll wait for a bitmap conversion. */
         NSString *text = state.receivedText;
+        BOOL current = state->generation == offerGen;
+        pthread_mutex_unlock(&state->stateLock);
+        if (!current)
+            return CHANNEL_RC_OK;
         NSData *png = nil;
         if ((response->common.msgFlags & CB_RESPONSE_OK) &&
             response->requestedFormatData && response->common.dataLen > 0) {
@@ -713,6 +809,11 @@ static UINT on_server_format_data_response(CliprdrClientContext *context,
             }
         }
 
+        pthread_mutex_lock(&state->stateLock);
+        if (state->destroyed || state->generation != offerGen) {
+            pthread_mutex_unlock(&state->stateLock);
+            return CHANNEL_RC_OK;
+        }
         BOOL moreImages = (state->remoteFormats.image != 0);
         if (moreImages) {
             state.receivedText = text;
@@ -926,21 +1027,20 @@ void mr_client_clipboard_destroy(MRClientClipboard *clip)
             return;
 
         MRClipboardRemoteFileBatch *batchToCancel = nil;
+        pthread_mutex_lock(&state->channelLock);
         pthread_mutex_lock(&state->stateLock);
         state->destroyed = YES;
+        state->context = NULL;
         state->monitorReady = NO;
         batchToCancel = state.remoteFileBatch;
         state.remoteFileBatch = nil;
         [state.lockedLocalFiles removeAllObjects];
         [state.lockedLocalOrder removeAllObjects];
         pthread_mutex_unlock(&state->stateLock);
+        pthread_mutex_unlock(&state->channelLock);
 
         if (batchToCancel)
             [batchToCancel cancel];
-
-        pthread_mutex_lock(&state->channelLock);
-        state->context = NULL;
-        pthread_mutex_unlock(&state->channelLock);
     }
 }
 
@@ -951,11 +1051,14 @@ bool mr_client_clipboard_attach(MRClientClipboard *clip, CliprdrClientContext *c
         return false;
 
     pthread_mutex_lock(&state->channelLock);
-    state->context = context;
-    pthread_mutex_unlock(&state->channelLock);
-
     pthread_mutex_lock(&state->stateLock);
+    state->context = context;
     state->monitorReady = NO;
+    state->generation++;
+    state->lastObservedChangeCount = -1;
+    state.localTextSnapshot = nil;
+    state.localPngSnapshot = nil;
+    state.localFileSnapshot = nil;
     state->serverUseLongFormatNames = NO;
     state->serverStreamFileClipEnabled = NO;
     state->serverCanLockClipData = NO;
@@ -967,6 +1070,7 @@ bool mr_client_clipboard_attach(MRClientClipboard *clip, CliprdrClientContext *c
     memset(&state->remoteFormats, 0, sizeof(state->remoteFormats));
     state.receivedText = nil;
     pthread_mutex_unlock(&state->stateLock);
+    pthread_mutex_unlock(&state->channelLock);
 
     context->custom = clip;
     context->ServerCapabilities = on_server_capabilities;
@@ -1008,8 +1112,10 @@ void mr_client_clipboard_detach(MRClientClipboard *clip, CliprdrClientContext *c
     pthread_mutex_lock(&state->channelLock);
     if (context && context->custom == clip)
         context->custom = NULL;
+    pthread_mutex_lock(&state->stateLock);
     if (state->context == context)
         state->context = NULL;
+    pthread_mutex_unlock(&state->stateLock);
     pthread_mutex_unlock(&state->channelLock);
 }
 
@@ -1019,10 +1125,10 @@ void mr_client_clipboard_sync_local(MRClientClipboard *clip)
     if (!state)
         return;
     if ([NSThread isMainThread]) {
-        sync_local_on_main(state, NO);
+        sync_local_on_main(state, nil, NO);
     } else {
         dispatch_async(dispatch_get_main_queue(), ^{
-            sync_local_on_main(state, NO);
+            sync_local_on_main(state, nil, NO);
         });
     }
 }

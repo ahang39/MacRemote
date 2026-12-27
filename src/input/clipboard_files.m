@@ -487,6 +487,12 @@ static BOOL is_supported_image_extension(NSString *path)
 + (nullable instancetype)fileSetFromPasteboard:(NSPasteboard *)pasteboard
                                       maxItems:(uint32_t)maxItems
 {
+    NSArray<NSURL *> *urls = [self fileURLsFromPasteboard:pasteboard];
+    return urls.count ? [self fileSetFromFileURLs:urls maxItems:maxItems] : nil;
+}
+
++ (nullable NSArray<NSURL *> *)fileURLsFromPasteboard:(NSPasteboard *)pasteboard
+{
     if (!pasteboard)
         return nil;
     if (mr_clipboard_pasteboard_has_remote_file_marker(pasteboard))
@@ -506,7 +512,7 @@ static BOOL is_supported_image_extension(NSString *path)
         if ([obj isKindOfClass:[NSURL class]] && ((NSURL *)obj).isFileURL)
             [urls addObject:obj];
     }
-    return [self fileSetFromFileURLs:urls maxItems:maxItems];
+    return [urls copy];
 }
 
 + (nullable instancetype)fileSetFromFileURLs:(NSArray<NSURL *> *)urls

@@ -281,6 +281,7 @@ static void test_lazy_ondemand_pull_folder_and_multifile(void)
 
     /* Inspecting pasteboard metadata MUST NOT trigger any file download! */
     MUST(mr_clipboard_pasteboard_has_remote_file_marker(pb));
+    MUST([MRClipboardLocalFileSet fileURLsFromPasteboard:pb] == nil);
     MUST([pb.types containsObject:NSPasteboardTypeFileURL]);
     MUST([pb.types containsObject:MRClipboardTransientMarkerType]);
     MUST([pb stringForType:NSPasteboardTypeString] == nil);

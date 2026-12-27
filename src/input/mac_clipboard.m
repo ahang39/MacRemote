@@ -40,6 +40,7 @@ typedef struct {
 @property(nonatomic, assign) MRClipboardFormats remoteFormats;
 @property(nonatomic, assign) BOOL discardResponse;
 @property(nonatomic, assign) NSInteger remoteOfferChange;
+@property(nonatomic, assign) uint64_t remoteRevision;
 @property(nonatomic, copy) NSString *receivedText;
 @end
 
@@ -202,39 +203,64 @@ static void mr_clipboard_offer_all(MRClipboardSession *session,
         fprintf(stderr, "MacRemote clipboard: send format list failed (%u)\n", rc);
 }
 
-static void mr_clipboard_poll(void)
+static void mr_clipboard_sync_local(MRClipboardSession *initial)
 {
     [mr_clipboard_lock lock];
-    if (!mr_clipboard_sessions.count) {
+    if (!mr_clipboard_sessions.count || initial.closing) {
         [mr_clipboard_lock unlock];
         return;
     }
     NSPasteboard *pb = mr_board();
     NSInteger change = pb.changeCount;
-    if (mr_clipboard_last_seen == change) {
+    if (!initial && mr_clipboard_last_seen == change) {
         [mr_clipboard_lock unlock];
         return;
     }
-    mr_clipboard_last_seen = change;
-
-    if (mr_clipboard_pasteboard_has_remote_file_marker(pb)) {
-        for (MRClipboardSession *session in mr_clipboard_sessions.allValues) {
-            session.lastChange = change;
-        }
-        [mr_clipboard_lock unlock];
-        return;
+    NSMutableArray<MRClipboardSession *> *targets = [NSMutableArray array];
+    NSArray<MRClipboardSession *> *sessions = initial ? @[initial] : mr_clipboard_sessions.allValues;
+    BOOL needFiles = NO, needFallback = NO;
+    for (MRClipboardSession *session in sessions) {
+        if (!session.ready || session.closing || session.lastChange == change)
+            continue;
+        [targets addObject:session];
+        if (session.channel && session.channel->streamFileClipEnabled)
+            needFiles = YES;
+        else
+            needFallback = YES;
     }
+    if (!initial && !targets.count)
+        mr_clipboard_last_seen = change;
+    [mr_clipboard_lock unlock];
 
-    MRClipboardLocalFileSet *files =
-        [MRClipboardLocalFileSet fileSetFromPasteboard:pb maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS];
-    NSString *text = [pb stringForType:NSPasteboardTypeString];
-    NSData *png = mr_clipboard_png_from_pasteboard(pb);
+    // File providers and image conversion can block. Keep the target objects
+    // alive but never access a channel while outside the session lock.
+    if (!needFiles && !needFallback)
+        return;
+    BOOL marker = mr_clipboard_pasteboard_has_remote_file_marker(pb);
+    MRClipboardLocalFileSet *files = !marker && needFiles
+        ? [MRClipboardLocalFileSet fileSetFromPasteboard:pb maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS]
+        : nil;
+    NSString *text = nil;
+    NSData *png = nil;
+    if (!marker && (!files.count || needFallback)) {
+        text = [pb stringForType:NSPasteboardTypeString];
+        png = mr_clipboard_png_from_pasteboard(pb);
+    }
 
     NSMutableArray<MRClipboardRemoteFileBatch *> *batchesToCancel = [NSMutableArray array];
-    for (MRClipboardSession *session in mr_clipboard_sessions.allValues) {
-        if (session.lastChange == change)
+    [mr_clipboard_lock lock];
+    if (pb.changeCount != change) {
+        [mr_clipboard_lock unlock];
+        return;
+    }
+    if (!initial)
+        mr_clipboard_last_seen = change;
+    for (MRClipboardSession *session in targets) {
+        if (!session.ready || session.closing || session.lastChange == change)
             continue;
         session.lastChange = change;
+        if (marker || (session.pendingRemoteFormat && session.remoteOfferChange == change))
+            continue;
         if (session.remoteFileBatch) {
             [batchesToCancel addObject:session.remoteFileBatch];
             session.remoteFileBatch = nil;
@@ -246,6 +272,11 @@ static void mr_clipboard_poll(void)
     for (MRClipboardRemoteFileBatch *batch in batchesToCancel) {
         [batch cancel];
     }
+}
+
+static void mr_clipboard_poll(void)
+{
+    mr_clipboard_sync_local(nil);
 }
 
 static void mr_clipboard_begin_polling(void)
@@ -278,21 +309,13 @@ static UINT mr_client_capabilities(CliprdrServerContext *channel,
         (void)caps;
         MRClipboardSession *session = mr_session(channel);
         [mr_clipboard_lock lock];
-        if (!session.closing) {
-            NSPasteboard *board = mr_board();
+        if (session && !session.closing) {
+            session.lastChange = -1;
             session.ready = YES;
-            session.lastChange = board.changeCount;
-            if (!mr_clipboard_pasteboard_has_remote_file_marker(board)) {
-                MRClipboardLocalFileSet *files =
-                    [MRClipboardLocalFileSet fileSetFromPasteboard:board
-                                                          maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS];
-                mr_clipboard_offer_all(session,
-                                       [board stringForType:NSPasteboardTypeString],
-                                       mr_clipboard_png_from_pasteboard(board),
-                                       files);
-            }
         }
         [mr_clipboard_lock unlock];
+        if (session)
+            mr_clipboard_sync_local(session);
         return CHANNEL_RC_OK;
     }
 }
@@ -383,6 +406,7 @@ static UINT mr_client_format_list(CliprdrServerContext *channel,
 
         [mr_clipboard_lock lock];
         if (!session.closing) {
+            session.remoteRevision++;
             oldBatch = session.remoteFileBatch;
             session.remoteFileBatch = nil;
             if (session.pendingFileLockActive) {
@@ -398,6 +422,10 @@ static UINT mr_client_format_list(CliprdrServerContext *channel,
                 fileGroup,
             };
             session.remoteOfferChange = mr_board().changeCount;
+            // A recognized remote offer supersedes the current local copy for
+            // this peer, including while its response is being decoded off-lock.
+            if (text || png || dib || fileGroup)
+                session.lastChange = session.remoteOfferChange;
             session.receivedText = nil;
             session.discardResponse = session.pendingRemoteFormat != 0;
             if (!session.discardResponse)
@@ -415,20 +443,30 @@ static UINT mr_client_format_list(CliprdrServerContext *channel,
 }
 
 static void mr_commit_remote_clipboard(MRClipboardSession *session,
+                                       uint64_t revision,
+                                       NSInteger offerChange,
                                        NSString *text,
                                        NSData *png)
 {
     NSPasteboard *board = mr_board();
-    if ((!text && !png) || board.changeCount != session.remoteOfferChange)
+    if ((!text && !png) || board.changeCount != offerChange)
         return;
 
-    NSString *existingText = [board stringForType:NSPasteboardTypeString];
-    NSData *existingPNG = mr_clipboard_png_from_pasteboard(board);
-    BOOL sameText = text == existingText || [text isEqualToString:existingText];
-    BOOL sameImage = png == existingPNG || [png isEqualToData:existingPNG];
-    if (board.changeCount != session.remoteOfferChange)
+    // Compare outside the lock and never resolve a lazy file provider here.
+    BOOL identical = NO;
+    if (!mr_clipboard_pasteboard_has_remote_file_marker(board)) {
+        NSString *existingText = [board stringForType:NSPasteboardTypeString];
+        if (text == existingText || [text isEqualToString:existingText]) {
+            NSData *existingPNG = mr_clipboard_png_from_pasteboard(board);
+            identical = png == existingPNG || [png isEqualToData:existingPNG];
+        }
+    }
+    [mr_clipboard_lock lock];
+    if (session.closing || session.remoteRevision != revision || board.changeCount != offerChange) {
+        [mr_clipboard_lock unlock];
         return;
-    if (!sameText || !sameImage) {
+    }
+    if (!identical) {
         [board clearContents];
         if (text)
             [board setString:text forType:NSPasteboardTypeString];
@@ -445,6 +483,7 @@ static void mr_commit_remote_clipboard(MRClipboardSession *session,
         other.lastChange = change;
         mr_clipboard_offer_all(other, text, png, nil);
     }
+    [mr_clipboard_lock unlock];
 }
 
 static void mr_commit_remote_file_descriptor(MRClipboardSession *session,
@@ -566,6 +605,8 @@ static UINT mr_client_data_response(CliprdrServerContext *channel,
         }
 
         NSString *text = session.receivedText;
+        const uint64_t revision = session.remoteRevision;
+        [mr_clipboard_lock unlock];
         NSData *png = nil;
         if (response->common.msgFlags & CB_RESPONSE_OK) {
             const BYTE *data = response->requestedFormatData;
@@ -581,14 +622,21 @@ static UINT mr_client_data_response(CliprdrServerContext *channel,
             }
         }
 
+        [mr_clipboard_lock lock];
+        if (session.closing || session.remoteRevision != revision) {
+            [mr_clipboard_lock unlock];
+            return CHANNEL_RC_OK;
+        }
         if (session.remoteFormats.image) {
             session.receivedText = text;
             rc = mr_request_next_format(session);
+            [mr_clipboard_lock unlock];
         } else {
             session.receivedText = nil;
-            mr_commit_remote_clipboard(session, text, png);
+            const NSInteger change = session.remoteOfferChange;
+            [mr_clipboard_lock unlock];
+            mr_commit_remote_clipboard(session, revision, change, text, png);
         }
-        [mr_clipboard_lock unlock];
         return rc;
     }
 }
@@ -601,19 +649,21 @@ static UINT mr_client_data_request(CliprdrServerContext *channel,
         CLIPRDR_FORMAT_DATA_RESPONSE response = {0};
         response.common.msgType = CB_FORMAT_DATA_RESPONSE;
         NSData *payload = nil;
+        NSString *text = nil;
         MRClipboardLocalFileSet *fileForImage = nil;
         BOOL wantImageDib = NO;
         [mr_clipboard_lock lock];
         if (!session.closing) {
             if (request->requestedFormatId == CF_UNICODETEXT) {
-                payload = session.snapshot ? mr_clipboard_encode_unicode(session.snapshot) : nil;
+                text = session.snapshot;
             } else if (request->requestedFormatId == MR_CLIPBOARD_PNG_FORMAT) {
                 payload = session.imageSnapshot;
                 if (!payload && session.fileSnapshot.hasSingleImageFile)
                     fileForImage = session.fileSnapshot;
             } else if (request->requestedFormatId == CF_DIB) {
                 if (session.imageSnapshot) {
-                    payload = mr_clipboard_dib_from_png(session.imageSnapshot);
+                    payload = session.imageSnapshot;
+                    wantImageDib = YES;
                 } else if (session.fileSnapshot.hasSingleImageFile) {
                     fileForImage = session.fileSnapshot;
                     wantImageDib = YES;
@@ -626,10 +676,12 @@ static UINT mr_client_data_request(CliprdrServerContext *channel,
             }
         }
         [mr_clipboard_lock unlock];
-        if (!payload && fileForImage) {
-            NSData *imgPng = [fileForImage loadSingleImagePNGData];
-            payload = wantImageDib ? mr_clipboard_dib_from_png(imgPng) : imgPng;
-        }
+        if (text)
+            payload = mr_clipboard_encode_unicode(text);
+        if (fileForImage)
+            payload = [fileForImage loadSingleImagePNGData];
+        if (wantImageDib && payload)
+            payload = mr_clipboard_dib_from_png(payload);
         if (payload && payload.length <= UINT32_MAX) {
             response.common.msgFlags = CB_RESPONSE_OK;
             response.common.dataLen = (UINT32)payload.length;

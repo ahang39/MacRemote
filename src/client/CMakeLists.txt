@@ -54,6 +54,15 @@ target_link_libraries(macremote-client-core PUBLIC
 
 enable_testing()
 
+add_executable(test-client-clipboard
+  ../../tests/test_client_clipboard.m
+  ../input/clipboard_formats.m
+  ../input/clipboard_files.m)
+target_link_libraries(test-client-clipboard PRIVATE freerdp-client-sdk
+  "-framework AppKit" "-framework Foundation" "-framework CoreGraphics")
+add_test(NAME client-clipboard COMMAND test-client-clipboard)
+set_tests_properties(client-clipboard PROPERTIES TIMEOUT 15)
+
 add_executable(test-client-gfx-input
   ../../tests/test_client_gfx_input.c
   rdp_client_gfx.c

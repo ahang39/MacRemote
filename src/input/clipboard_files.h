@@ -71,6 +71,7 @@ NSArray<MRClipboardFileEntry *> *_Nullable mr_clipboard_parse_file_group_descrip
 @property(nonatomic, strong, readonly) NSData *descriptorPayload;
 @property(nonatomic, assign, readonly) BOOL hasSingleImageFile;
 
++ (nullable NSArray<NSURL *> *)fileURLsFromPasteboard:(NSPasteboard *)pasteboard;
 + (nullable instancetype)fileSetFromPasteboard:(NSPasteboard *)pasteboard
                                       maxItems:(uint32_t)maxItems;
 + (nullable instancetype)fileSetFromFileURLs:(NSArray<NSURL *> *)urls

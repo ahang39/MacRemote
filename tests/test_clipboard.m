@@ -24,6 +24,30 @@ static NSData *mockFileContentResponseData;
 static UINT16 mockFileContentResponseFlags;
 static NSData *mockRemoteSourceFile;
 
+/* Pause a synthetic provider at the same point where a slow user-owned
+ * pasteboard would block. No real pasteboard access on the test worker. */
+@interface MRDelayedBoard : NSObject
+@property(nonatomic) NSInteger changeCount;
+@property(nonatomic, strong) dispatch_semaphore_t reading;
+@property(nonatomic, strong) dispatch_semaphore_t resume;
+@end
+
+@implementation MRDelayedBoard
+- (NSArray<NSPasteboardType> *)types { return @[NSPasteboardTypeString]; }
+- (NSString *)stringForType:(NSPasteboardType)type
+{
+    MUST([type isEqual:NSPasteboardTypeString]);
+    dispatch_semaphore_signal(self.reading);
+    MUST(dispatch_semaphore_wait(self.resume, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)) == 0);
+    return @"superseded";
+}
+- (NSData *)dataForType:(NSPasteboardType)type
+{
+    (void)type;
+    return nil;
+}
+@end
+
 static UINT mock_lock(CliprdrServerContext *ctx,
                       const CLIPRDR_LOCK_CLIPBOARD_DATA *lockData)
 {
@@ -117,6 +141,49 @@ static UINT mock_request(CliprdrServerContext *ctx,
     return CHANNEL_RC_OK;
 }
 
+static void test_delayed_offer(MRClipboardSession *session)
+{
+    NSPasteboard *original = mr_clipboard_pasteboard;
+    MRDelayedBoard *board = [MRDelayedBoard new];
+    board.reading = dispatch_semaphore_create(0);
+    board.resume = dispatch_semaphore_create(0);
+    mr_clipboard_pasteboard = (id)board;
+    session.snapshot = @"original";
+    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        board.changeCount = 100 + scenario * 2;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            @autoreleasepool {
+                mr_clipboard_poll();
+                dispatch_semaphore_signal(done);
+            }
+        });
+        MUST(dispatch_semaphore_wait(board.reading, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)) == 0);
+        MUST([mr_clipboard_lock tryLock]);
+        if (scenario == 0)
+            board.changeCount++;
+        else if (scenario == 1) {
+            CLIPRDR_FORMAT format = { .formatId = CF_DIB };
+            CLIPRDR_FORMAT_LIST list = { .numFormats = 1, .formats = &format };
+            MUST(mr_client_format_list(session.channel, &list) == CHANNEL_RC_OK);
+            MUST(session.lastChange == board.changeCount && mockRequested == CF_DIB);
+            CLIPRDR_FORMAT_DATA_RESPONSE failed = {0};
+            failed.common.msgFlags = CB_RESPONSE_FAIL;
+            MUST(mr_client_data_response(session.channel, &failed) == CHANNEL_RC_OK);
+            MUST(!session.pendingRemoteFormat);
+        } else
+            session.closing = YES;
+        [mr_clipboard_lock unlock];
+        dispatch_semaphore_signal(board.resume);
+        MUST(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)) == 0);
+        MUST([session.snapshot isEqualToString:@"original"] && mockOfferedCount == 0);
+    }
+    session.closing = NO;
+    session.lastChange = -1;
+    mr_clipboard_last_seen = -1;
+    mr_clipboard_pasteboard = original;
+}
+
 int main(void) {
  @autoreleasepool {
     const char *examples[]={
@@ -202,6 +269,15 @@ int main(void) {
     session.channel=&channel;
     session.ready=YES;
     mr_clipboard_sessions[[NSValue valueWithPointer:(void *)0x1234]]=session;
+
+    test_delayed_offer(session);
+    MUST([remoteBoard setString:@"initial" forType:NSPasteboardTypeString]);
+    MUST(mr_client_capabilities(&channel, NULL) == CHANNEL_RC_OK);
+    MUST([session.snapshot isEqualToString:@"initial"]);
+    NSInteger initialChange = remoteBoard.changeCount;
+    mr_commit_remote_clipboard(session, session.remoteRevision - 1, initialChange, @"obsolete", nil);
+    MUST(remoteBoard.changeCount == initialChange);
+    MUST([[remoteBoard stringForType:NSPasteboardTypeString] isEqualToString:@"initial"]);
 
     mr_clipboard_offer_all(session, @"你好\nWorld", png, nil);
     MUST(mockOfferedCount==3);
