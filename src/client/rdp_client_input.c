@@ -2,6 +2,21 @@
 
 #include <string.h>
 
+size_t mr_client_wheel_rotations(int32_t delta, uint16_t rotations[MR_WHEEL_MAX_PACKETS]) {
+    size_t count = 0;
+    const int32_t limit = 240 * MR_WHEEL_MAX_PACKETS;
+    if (delta > limit) delta = limit;
+    if (delta < -limit) delta = -limit;
+    while (delta != 0 && count < MR_WHEEL_MAX_PACKETS) {
+        /* Signed nine-bit two's complement. Split large movements on whole
+         * notches so receivers that discard fractional steps still scroll. */
+        int32_t step = delta > 255 ? 240 : (delta < -255 ? -240 : delta);
+        rotations[count++] = (uint16_t)((uint32_t)step & 0x1ffu);
+        delta -= step;
+    }
+    return count;
+}
+
 /* Standard ANSI macOS virtual keyCodes (Carbon HIToolbox Events.h) -> RDP AT scancodes. */
 MRClientScancode mr_client_input_map_keycode(uint16_t macKeyCode) {
     MRClientScancode r = { 0, false, true };
@@ -128,6 +143,57 @@ MRClientScancode mr_client_input_map_keycode(uint16_t macKeyCode) {
     }
 }
 
+/* Only fold already queued fractions of one wheel notch. Keep diagonal
+ * Y/X ordering, reversals, discrete notches and pointer targets intact. */
+static bool merge_wheel(MRInputEvent *last, const MRInputEvent *next) {
+    if (last->kind != MR_INPUT_WHEEL || last->x != next->x || last->y != next->y) return false;
+    const bool vertical = next->deltaX == 0;
+    if (vertical ? last->deltaX != 0 : (next->deltaY != 0 || last->deltaY != 0)) return false;
+    int32_t *prior = vertical ? &last->deltaY : &last->deltaX;
+    const int32_t delta = vertical ? next->deltaY : next->deltaX;
+    if (!*prior || !delta || (*prior < 0) != (delta < 0)) return false;
+    const int64_t sum = (int64_t)*prior + delta;
+    if (sum < -120 || sum > 120) return false;
+    *prior = (int32_t)sum;
+    return true;
+}
+
+bool mr_input_push(MRInputQueue *q, MRInputEvent event) {
+    size_t tail = (q->head + q->count) % MR_INPUT_CAPACITY;
+    if (q->count && (event.kind == MR_INPUT_HOVER || event.kind == MR_INPUT_WHEEL)) {
+        size_t last = (tail + MR_INPUT_CAPACITY - 1) % MR_INPUT_CAPACITY;
+        if (event.kind == MR_INPUT_WHEEL) {
+            if (merge_wheel(&q->events[last], &event)) return true;
+        } else if (q->events[last].kind == MR_INPUT_HOVER) {
+            q->events[last] = event;
+            return true;
+        }
+    }
+    if (q->count >= MR_INPUT_CAPACITY - MR_INPUT_RESERVED &&
+        (event.kind == MR_INPUT_MOVE || event.kind == MR_INPUT_HOVER || event.kind == MR_INPUT_WHEEL))
+        return false;
+    if (q->count >= MR_INPUT_CAPACITY - 1) {
+        /* A stalled transport exhausted even the transition reserve. End
+         * all transmitted chords/drags before accepting further input. */
+        if (q->count < MR_INPUT_CAPACITY) {
+            q->events[tail] = (MRInputEvent){ .kind = MR_INPUT_RELEASE_ALL };
+            q->count++;
+        }
+        return false;
+    }
+    q->events[tail] = event;
+    q->count++;
+    return true;
+}
+
+bool mr_input_pop(MRInputQueue *q, MRInputEvent *event) {
+    if (!q->count) return false;
+    *event = q->events[q->head];
+    q->head = (q->head + 1) % MR_INPUT_CAPACITY;
+    q->count--;
+    return true;
+}
+
 static size_t state_index(MRClientScancode sc) {
     return (size_t)((sc.extended ? 0x80u : 0x00u) | (sc.scancode & 0x7Fu));
 }
@@ -147,8 +213,12 @@ bool mr_client_input_handle_key(
     MRClientScancode sc = mr_client_input_map_keycode(macKeyCode);
     if (!sc.valid) return false;
     size_t idx = state_index(sc);
+    /* A shortcut or focus change may already have released this key.
+     * Preserve repeated downs and retries after a failed release. */
+    if (!isDown && !state->pressed[idx]) return true;
+    if (!sendFn(ctx, sc.scancode, sc.extended, isDown)) return false;
     state->pressed[idx] = isDown ? 1u : 0u;
-    return sendFn(ctx, sc.scancode, sc.extended, isDown);
+    return true;
 }
 
 size_t mr_client_input_release_all(
@@ -159,14 +229,13 @@ size_t mr_client_input_release_all(
     size_t emitted = 0;
     for (size_t idx = 0; idx < 256; idx++) {
         if (state->pressed[idx]) {
-            state->pressed[idx] = 0u;
             if (sendFn) {
                 bool extended = (idx & 0x80u) != 0;
                 uint8_t scancode = (uint8_t)(idx & 0x7Fu);
-                if (sendFn(ctx, scancode, extended, false)) {
-                    emitted++;
-                }
+                if (!sendFn(ctx, scancode, extended, false)) continue;
+                emitted++;
             }
+            state->pressed[idx] = 0u;
         }
     }
     return emitted;

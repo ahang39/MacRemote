@@ -115,6 +115,95 @@ static void test_gfx_dirty_and_generation(void) {
     mr_client_gfx_destroy(gfx);
 }
 
+static bool reject_key(void *ctx, uint8_t scancode, bool extended, bool isDown) {
+    (void)ctx;
+    (void)scancode;
+    (void)extended;
+    (void)isDown;
+    return false;
+}
+
+static void test_wheel_queue(void) {
+    MRInputQueue queue = { .head = MR_INPUT_CAPACITY - 1 };
+    MRInputEvent out;
+    MRInputEvent wheel = { .kind = MR_INPUT_WHEEL, .x = 42, .y = 55, .deltaY = 30 };
+    for (int i = 0; i < 5; i++) CHECK(mr_input_push(&queue, wheel));
+    CHECK(queue.count == 2);
+    wheel.deltaY = -30;
+    CHECK(mr_input_push(&queue, wheel));
+    CHECK(mr_input_pop(&queue, &out) && out.deltaY == 120);
+    CHECK(mr_input_pop(&queue, &out) && out.deltaY == 30);
+    CHECK(mr_input_pop(&queue, &out) && out.deltaY == -30);
+
+    wheel.deltaY = 0;
+    wheel.deltaX = -60;
+    CHECK(mr_input_push(&queue, wheel));
+    CHECK(mr_input_push(&queue, wheel));
+    CHECK(mr_input_push(&queue, wheel));
+    CHECK(mr_input_pop(&queue, &out) && out.deltaX == -120 && out.deltaY == 0);
+    wheel.x++;
+    CHECK(mr_input_push(&queue, wheel));
+    CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_KEY, .down = true }));
+    CHECK(mr_input_push(&queue, wheel));
+    wheel.deltaY = 10;
+    CHECK(mr_input_push(&queue, wheel));
+    CHECK(mr_input_push(&queue, wheel));
+    CHECK(queue.count == 6);
+    CHECK(mr_input_pop(&queue, &out) && out.x == 42 && out.deltaX == -60);
+    CHECK(mr_input_pop(&queue, &out) && out.x == 43 && out.deltaX == -60);
+    CHECK(mr_input_pop(&queue, &out) && out.kind == MR_INPUT_KEY);
+    CHECK(mr_input_pop(&queue, &out) && out.deltaX == -60 && out.deltaY == 0);
+    for (int i = 0; i < 2; ++i)
+        CHECK(mr_input_pop(&queue, &out) && out.deltaX == -60 && out.deltaY == 10);
+}
+
+static void test_input_queue(void) {
+    MRInputQueue queue = {0};
+    MRInputEvent event;
+    CHECK(!mr_input_pop(&queue, &event));
+    for (unsigned round = 0; round < MR_INPUT_CAPACITY; ++round) {
+        for (uint16_t i = 0; i < 100; ++i)
+            CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_HOVER, .x = i }));
+        CHECK(queue.count == 1);
+        CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_BUTTON, .down = true }));
+        CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_MOVE, .x = 10 }));
+        CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_MOVE, .x = 20 }));
+        CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_RELEASE_ALL }));
+        CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_HOVER, .x = 12 }));
+        CHECK(mr_input_pop(&queue, &event) && event.kind == MR_INPUT_HOVER && event.x == 99);
+        CHECK(mr_input_pop(&queue, &event) && event.kind == MR_INPUT_BUTTON && event.down);
+        CHECK(mr_input_pop(&queue, &event) && event.kind == MR_INPUT_MOVE && event.x == 10);
+        CHECK(mr_input_pop(&queue, &event) && event.kind == MR_INPUT_MOVE && event.x == 20);
+        CHECK(mr_input_pop(&queue, &event) && event.kind == MR_INPUT_RELEASE_ALL);
+        CHECK(mr_input_pop(&queue, &event) && event.kind == MR_INPUT_HOVER && event.x == 12);
+    }
+    const MRInputEvent pair = { .kind = MR_INPUT_MOVE, .recenter = true,
+                                .centerX = 960, .centerY = 540, .x = 1910, .y = 540 };
+    for (unsigned i = 0; i < MR_INPUT_CAPACITY - MR_INPUT_RESERVED - 1; ++i)
+        CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_MOVE }));
+    CHECK(mr_input_push(&queue, pair));
+    CHECK(!mr_input_push(&queue, pair));
+    CHECK(queue.count == MR_INPUT_CAPACITY - MR_INPUT_RESERVED);
+    CHECK(!mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_WHEEL }));
+    CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_BUTTON, .down = false }));
+    while (queue.count < MR_INPUT_CAPACITY - 1)
+        CHECK(mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_KEY, .down = true }));
+    CHECK(!mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_KEY }));
+    CHECK(!mr_input_push(&queue, (MRInputEvent){ .kind = MR_INPUT_KEY }));
+    CHECK(queue.count == MR_INPUT_CAPACITY);
+    unsigned pairs = 0;
+    while (queue.count) {
+        CHECK(mr_input_pop(&queue, &event));
+        if (event.recenter) {
+            CHECK(event.kind == MR_INPUT_MOVE && event.centerX == 960 && event.centerY == 540);
+            CHECK(event.x == 1910 && event.y == 540);
+            pairs++;
+        }
+    }
+    CHECK(pairs == 1);
+    CHECK(event.kind == MR_INPUT_RELEASE_ALL);
+}
+
 static void test_input_mapping_and_release_all(void) {
     MRClientScancode a = mr_client_input_map_keycode(0x00);
     CHECK(a.valid && a.scancode == 0x1E && !a.extended);
@@ -147,9 +236,41 @@ static void test_input_mapping_and_release_all(void) {
     }
     /* Second release emits 0. */
     CHECK(mr_client_input_release_all(&st, capture_key, &kc) == 0);
+    CHECK(mr_client_input_handle_key(&st, 0x00, false, capture_key, &kc));
+    CHECK(kc.count == 3); /* Late physical release after focus loss. */
+    CHECK(!mr_client_input_handle_key(&st, 0x00, true, reject_key, NULL));
+    CHECK(mr_client_input_release_all(&st, capture_key, &kc) == 0);
+    CHECK(mr_client_input_handle_key(&st, 0x00, true, capture_key, &kc));
+    CHECK(!mr_client_input_handle_key(&st, 0x00, false, reject_key, NULL));
+    CHECK(mr_client_input_release_all(&st, reject_key, NULL) == 0);
+    CHECK(mr_client_input_release_all(&st, capture_key, &kc) == 1);
+}
+
+static void test_wheel_rotations(void) {
+    uint16_t rotations[MR_WHEEL_MAX_PACKETS];
+    for (int32_t delta = -960; delta <= 960; delta++) {
+        size_t count = mr_client_wheel_rotations(delta, rotations);
+        CHECK(count <= MR_WHEEL_MAX_PACKETS);
+        CHECK((count == 0) == (delta == 0));
+        int32_t decoded = 0;
+        for (size_t i = 0; i < count; i++) {
+            /* Mirror the pinned mac_shadow_mouse_wheel receiver. */
+            CHECK(rotations[i] <= 0x1ff);
+            int32_t step = rotations[i];
+            if (step & 0x100) step -= 0x200;
+            CHECK(delta < 0 ? step < 0 : step > 0);
+            decoded += step;
+        }
+        CHECK(decoded == delta);
+    }
+    CHECK(mr_client_wheel_rotations(INT32_MIN, rotations) == MR_WHEEL_MAX_PACKETS);
+    CHECK(mr_client_wheel_rotations(INT32_MAX, rotations) == MR_WHEEL_MAX_PACKETS);
 }
 
 int main(void) {
+    test_wheel_rotations();
+    test_wheel_queue();
+    test_input_queue();
     test_gfx_dirty_and_generation();
     test_input_mapping_and_release_all();
     printf("test_client_gfx_input: PASS\n");
