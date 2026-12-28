@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.5-D48752" alt="v0.9.5"></a>
+  <a href="https://github.com/ahang39/MacRemote/releases/latest"><img src="https://img.shields.io/badge/release-v0.9.6-D48752" alt="v0.9.6"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-444444?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-%26%20Intel-444444" alt="Apple Silicon and Intel">
   <a href="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml"><img src="https://github.com/ahang39/MacRemote/actions/workflows/source-checks.yml/badge.svg" alt="源码检查"></a>
@@ -42,12 +42,12 @@
 
 ## 下载安装
 
-**最新版本：[v0.9.5](https://github.com/ahang39/MacRemote/releases/tag/v0.9.5)** · 要求 macOS 14 或更新版本。
+**最新版本：[v0.9.6](https://github.com/ahang39/MacRemote/releases/tag/v0.9.6)** · 要求 macOS 14 或更新版本。
 
 | Mac 机型 | 下载 |
 | --- | --- |
-| Apple Silicon（M1/M2/M3/M4 等） | **[Apple Silicon 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.5/MacRemote-v0.9.5-macos-arm64.dmg)** |
-| Intel（x86_64） | **[Intel 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.5/MacRemote-v0.9.5-macos-x86_64.dmg)** |
+| Apple Silicon（M1/M2/M3/M4 等） | **[Apple Silicon 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.6/MacRemote-v0.9.6-macos-arm64.dmg)** |
+| Intel（x86_64） | **[Intel 版 DMG](https://github.com/ahang39/MacRemote/releases/download/v0.9.6/MacRemote-v0.9.6-macos-x86_64.dmg)** |
 
 1. 打开 DMG，将 **MacRemote.app** 拖进「应用程序」。
 2. **被控（共享此 Mac）：** 按提示授予「屏幕与系统音频录制」权限，开启顶部开关（默认监听 **TCP 3389**）；在 Windows 使用 `mstsc /prompt /v:Mac的IP:3389` 并输入 Mac 账号密码连接。
@@ -58,9 +58,9 @@
 当前 DMG 使用**固定自签名发布证书（`Ahang Open Source Release Signing`），尚未经过 Apple 公证**。首次启动被阻止时，在「系统设置 → 隐私与安全性 → 仍要打开」中允许。从旧版 `v0.2.x`（Ad-hoc 签名）升级时，由于代码签名身份变化，macOS 可能需要你在隐私设置中先移除再重新勾选一次「屏幕与系统音频录制」（以及「辅助功能」）；后续同证书更新可保持身份稳定。建议在可信局域网或 VPN 中使用，不要把 TCP 3389 直接暴露到公网。
 
 > [!NOTE]
-> [v0.9.5 Release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.5) 的源码压缩包与安装包对应同一源码版本。旧 v0.2.0 标签保留历史状态，不再修改。
+> [v0.9.6 Release](https://github.com/ahang39/MacRemote/releases/tag/v0.9.6) 的源码压缩包与安装包对应同一源码版本。旧 v0.2.0 标签保留历史状态，不再修改。
 
-**v0.9.5：** 新增双向标准 RDP 文件剪贴板传输（#3）：Windows 复制文件后仅在 Mac 粘贴时按需拉取，支持粘贴到任意 Finder 目录或聊天附件；Mac 复制单张图片文件（≤ 20 MB）时自动延迟提供 `PNG`/`CF_DIB` 位图，可直接粘贴到 Windows Teams/微信，资源管理器仍接收原文件。v0.9.1 及以上版本可在菜单栏选择「检查更新」，安装更新前请关闭远程会话。
+**v0.9.6：** 升级内置 FreeRDP 3.35.0、OpenSSL 3.5.10 与 Sparkle 2.11.1；全面优化交互式推流与首帧几何、缩放脏区合并、音频队列限流与输入事件防丢释放；客户端将输入与缩放迁至工作线程并新增 Metal P95 上屏监控；优化文件剪贴板锁外准备与 `clipDataId == 0` 兼容，遇到受保护文件夹权限不足时不再退回发文件名，改为在菜单栏显示可关闭的「文件和文件夹」授权提示。v0.9.1 及以上版本可在菜单栏选择「检查更新」，安装更新前请关闭远程会话。
 
 ## 原生 RDP 客户端（`Connect`）
 
