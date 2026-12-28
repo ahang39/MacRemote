@@ -34,7 +34,7 @@ struct MacRemoteClientApp {
 @MainActor
 final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var controllers: [UUID: SessionWindowController] = [:]
-    private var quickConnectWindow: NSWindow?
+    private var receivedConnectionRequest = false
     private var confirmWindows: [UUID: NSWindow] = [:]
     private var launchObserver: NSObjectProtocol?
     private var terminating = false
@@ -54,12 +54,18 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             }
         }
         processLaunchArguments(ProcessInfo.processInfo.arguments)
-        if controllers.isEmpty && confirmWindows.isEmpty {
-            showQuickConnectFallback()
+        guard controllers.isEmpty, confirmWindows.isEmpty else { return }
+        // A pinned session helper can be launched without a connection.
+        // Failed file/URL requests must not open unrelated settings.
+        if receivedConnectionRequest {
+            NSApp.terminate(nil)
+        } else {
+            openMenuBarApp()
         }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        receivedConnectionRequest = true
         for url in urls {
             if url.scheme?.lowercased() == DefaultHandlerService.rdpScheme {
                 if let req = RDPLaunchRouter.parseURI(url) {
@@ -123,15 +129,18 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         var idx = 1
         while idx < args.count {
             if args[idx] == "--launch", idx + 1 < args.count {
+                receivedConnectionRequest = true
                 let path = args[idx + 1]
                 idx += 2
                 consumeAndOpenHandoff(path: path)
             } else if args[idx].lowercased().hasPrefix("rdp://") {
+                receivedConnectionRequest = true
                 if let req = RDPLaunchRouter.parseURIString(args[idx]) {
                     routeExternalRequest(req)
                 }
                 idx += 1
             } else if args[idx].lowercased().hasSuffix(".rdp") {
+                receivedConnectionRequest = true
                 if let req = RDPLaunchRouter.parseRDPFile(at: URL(fileURLWithPath: args[idx])) {
                     routeExternalRequest(req)
                 }
@@ -212,9 +221,6 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             }
         )
 
-        quickConnectWindow?.close()
-        quickConnectWindow = nil
-
         let hosting = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hosting)
         win.delegate = self
@@ -256,8 +262,6 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             showConnectionError()
             return
         }
-        quickConnectWindow?.close()
-        quickConnectWindow = nil
 
         let sessionID = UUID()
         let controller = SessionWindowController(payload: payload, credentials: credentials) { [weak self] in
@@ -276,28 +280,26 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         alert.runModal()
     }
 
-    private func showQuickConnectFallback(
-        prefillHost: String = "",
-        prefillDomain: String = "",
-        prefillUser: String = "",
-        rdpFilePath: String? = nil
-    ) {
-        let view = StandaloneQuickConnectView(
-            initialHost: prefillHost,
-            initialDomain: prefillDomain,
-            initialUser: prefillUser,
-            rdpFilePath: rdpFilePath
-        ) { [weak self] payload in
-            self?.openSession(payload: payload)
+    private func openMenuBarApp() {
+        // Resolve the containing app so multiple installations stay independent.
+        let appURL = Bundle.main.bundleURL
+            .deletingLastPathComponent() // Helpers
+            .deletingLastPathComponent() // Contents
+            .deletingLastPathComponent() // MacRemote.app
+        guard Bundle(url: appURL)?.bundleIdentifier == "dev.macremote.app" else {
+            NSApp.terminate(nil)
+            return
         }
-        let hosting = NSHostingController(rootView: view)
-        let win = NSWindow(contentViewController: hosting)
-        win.title = L10n.tr("client.window.mainTitle", default: "MacRemote Client")
-        win.styleMask = [.titled, .closable, .miniaturizable]
-        win.center()
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        quickConnectWindow = win
+        let config = NSWorkspace.OpenConfiguration()
+        config.arguments = ["--show-settings"]
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { [weak self] _, error in
+            if error != nil { NSLog("MacRemoteClient: could not open containing app") }
+            DispatchQueue.main.async {
+                // A handoff may have arrived while Launch Services was busy.
+                guard let self, self.controllers.isEmpty, self.confirmWindows.isEmpty else { return }
+                NSApp.terminate(nil)
+            }
+        }
     }
 
     private func installMainMenu() {
@@ -324,144 +326,5 @@ final class ClientAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         mainMenu.addItem(windowItem)
 
         NSApp.mainMenu = mainMenu
-    }
-}
-
-@MainActor
-private final class StandaloneQuickConnectModel: ObservableObject {
-    @Published var address: String
-    @Published var accountType: ClientAccountType
-    @Published var domain: String
-    @Published var username: String
-    @Published var password: String = ""
-    @Published var mode: BandwidthMode = .high
-    @Published var errorText: String?
-    let rdpFilePath: String?
-
-    init(initialHost: String, initialDomain: String, initialUser: String, rdpFilePath: String?) {
-        self.address = initialHost
-        self.domain = initialDomain
-        self.username = initialUser
-        self.accountType = (initialDomain.isEmpty && initialUser.isEmpty)
-            ? .microsoft
-            : ClientAccountType.infer(domain: initialDomain, username: initialUser)
-        self.rdpFilePath = rdpFilePath
-    }
-}
-
-private struct StandaloneQuickConnectView: View {
-    @ObservedObject var model: StandaloneQuickConnectModel
-    let onConnect: (ClientLaunchPayload) -> Void
-
-    init(
-        initialHost: String,
-        initialDomain: String,
-        initialUser: String,
-        rdpFilePath: String?,
-        onConnect: @escaping (ClientLaunchPayload) -> Void
-    ) {
-        self.model = StandaloneQuickConnectModel(
-            initialHost: initialHost,
-            initialDomain: initialDomain,
-            initialUser: initialUser,
-            rdpFilePath: rdpFilePath
-        )
-        self.onConnect = onConnect
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                MRAppTile()
-                Text(L10n.tr("client.quickConnect.title", default: "Connect to Remote Computer"))
-                    .font(.system(size: 15, weight: .semibold))
-            }
-
-            MRGroup {
-                MRTextField(placeholder: L10n.tr("connect.hostPlaceholder", default: "Host or IP[:port]"),
-                            text: $model.address, onSubmit: connect)
-                    .mrRow()
-
-                MRDivider()
-
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        MRSegmentedControl(
-                            options: ClientAccountType.allCases,
-                            selection: $model.accountType,
-                            title: \.shortLabel
-                        )
-                        .accessibilityLabel(L10n.tr("connect.accountType", default: "Account type"))
-                        MRHelpTip(text: model.accountType.helperHint)
-                    }
-
-                    if model.accountType == .domain {
-                        HStack(spacing: 8) {
-                            MRTextField(placeholder: L10n.tr("connect.domainPlaceholder", default: "Domain (e.g. CORP)"),
-                                        text: $model.domain)
-                            MRTextField(placeholder: model.accountType.usernamePlaceholder,
-                                        text: $model.username)
-                        }
-                    } else {
-                        MRTextField(placeholder: model.accountType.usernamePlaceholder,
-                                    text: $model.username)
-                            .onChange(of: model.username) { _, value in
-                                if model.accountType == .local && value.contains("@") {
-                                    model.accountType = .microsoft
-                                }
-                            }
-                    }
-
-                    MRTextField(placeholder: model.accountType.passwordPlaceholder,
-                                text: $model.password, secure: true, onSubmit: connect)
-                }
-                .mrRow(vertical: 12)
-
-                MRDivider()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    MRSegmentedControl(
-                        options: BandwidthMode.allCases,
-                        selection: $model.mode,
-                        title: \.shortLabel
-                    )
-                    .accessibilityLabel(L10n.tr("tab.mode", default: "Mode"))
-
-                    let detail = model.mode == .high
-                        ? L10n.tr("client.mode.highDetail", default: "Ultra-smooth LAN · AVC444v2 · RDPEUDP · native HiDPI")
-                        : L10n.tr("client.mode.lowDetail", default: "Low-bandwidth smooth · AVC420 · RDPEUDP · 1080p cap")
-                    MRSpecChipRow(items: detail.components(separatedBy: " · "))
-                }
-                .mrRow(vertical: 10)
-            }
-
-            if let errorText = model.errorText {
-                MRBanner(text: errorText, tone: .error)
-            }
-
-            Button(L10n.tr("connect.button", default: "Connect"), action: connect)
-                .buttonStyle(MRPrimaryButtonStyle())
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .padding(18)
-        .frame(width: 380)
-    }
-
-    private func connect() {
-        guard let parsed = ClientEndpointParser.parseAddress(model.address) else {
-            model.errorText = L10n.tr("connect.error.invalidAddress", default: "Enter a valid host or IP[:port].")
-            return
-        }
-        let identity = model.accountType.resolve(domain: model.domain, username: model.username)
-        let profile = ClientConnectionProfile(
-            host: parsed.host,
-            port: parsed.port,
-            domain: identity.domain,
-            username: identity.user,
-            bandwidthMode: model.mode,
-            rdpFilePath: model.rdpFilePath
-        )
-        onConnect(ClientLaunchPayload(profile: profile, password: model.password))
     }
 }

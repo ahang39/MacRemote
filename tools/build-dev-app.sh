@@ -45,6 +45,7 @@ patches=(
   freerdp-3.35.0-logon-failure-notification.patch
   freerdp-3.35.0-audio-queue-limit.patch
   freerdp-3.35.0-ack-pacing.patch
+  freerdp-3.35.0-first-frame-geometry.patch
 )
 patch_fingerprint="$(
   for name in "$patches[@]"; do

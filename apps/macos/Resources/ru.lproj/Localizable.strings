@@ -31,11 +31,8 @@
 "client.menu.minimize" = "Свернуть";
 "client.menu.quit" = "Завершить MacRemote Client";
 "client.menu.window" = "Окно";
-"client.mode.highDetail" = "Сверхплавная ЛВС · AVC444v2 · RDPEUDP · нативный HiDPI";
 "client.mode.lowDetail" = "Плавный низкий битрейт · AVC420 · RDPEUDP · до 1080p";
-"client.quickConnect.title" = "Подключение к удалённому компьютеру";
 "client.window.confirmTitle" = "Подтверждение подключения RDP";
-"client.window.mainTitle" = "MacRemote Client";
 "common.cancel" = "Отмена";
 "common.close" = "Закрыть";
 "common.delete" = "Удалить";
@@ -229,7 +226,6 @@
 "session.waitingClient" = "Ожидание клиента";
 "statusItem.tooltip" = "Настройки MacRemote";
 "tab.connect" = "Подключение";
-"tab.mode" = "Режим";
 "tab.sectionA11y" = "Раздел MacRemote";
 "tab.share" = "Поделиться этим Mac";
 "telemetry.connecting" = "Подключение…";
@@ -253,3 +249,6 @@
 "session.sectionTitle" = "Сеанс";
 "server.launchAtLogin" = "Открывать при входе";
 "server.loginItemApproval" = "Разрешить в Системных настройках…";
+"permission.files.banner.dismiss" = "Закрыть";
+"permission.files.banner.openSettings" = "Настройки";
+"permission.files.banner.title" = "Разрешите доступ к папкам в Настройках и повторите";

@@ -3,6 +3,8 @@
 #import "../src/input/mac_clipboard.m"
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define MUST(x) do { if (!(x)) { \
     fprintf(stderr,"FAIL clipboard CRLF line %d: %s\n",__LINE__,#x);exit(1);} \
@@ -528,6 +530,33 @@ int main(void) {
     MUST(mr_client_file_contents_request(&channel, &fcReq) == CHANNEL_RC_OK);
     MUST(mockFileContentResponseFlags == CB_RESPONSE_OK);
     MUST([mockFileContentResponseData isEqualToData:nextCopy]);
+
+    /* Trailing zero padding misparsed as clipDataId=0 when no locks are held
+       falls back cleanly to the current fileSnapshot. */
+    fcReq.streamId = 13;
+    fcReq.haveClipDataId = TRUE;
+    fcReq.clipDataId = 0;
+    MUST(mr_client_file_contents_request(&channel, &fcReq) == CHANNEL_RC_OK);
+    MUST(mockFileContentResponseFlags == CB_RESPONSE_OK);
+    MUST([mockFileContentResponseData isEqualToData:nextCopy]);
+
+    /* Permission-denied local folder must NOT silently fall back to offering
+       Finder's companion filename string as CF_UNICODETEXT. */
+    if (geteuid() != 0) {
+        NSString *deniedDir = [tmpRoot stringByAppendingPathComponent:@"no-read-dir"];
+        MUST([fm createDirectoryAtPath:deniedDir withIntermediateDirectories:YES attributes:nil error:nil]);
+        MUST(chmod(deniedDir.fileSystemRepresentation, 0000) == 0);
+        mockOfferedCount = 0;
+        [remoteBoard clearContents];
+        NSPasteboardItem *deniedItem = [NSPasteboardItem new];
+        [deniedItem setString:[NSURL fileURLWithPath:deniedDir].absoluteString
+                      forType:NSPasteboardTypeFileURL];
+        [deniedItem setString:@"no-read-dir" forType:NSPasteboardTypeString];
+        MUST([remoteBoard writeObjects:@[deniedItem]]);
+        mr_clipboard_poll();
+        MUST(mockOfferedCount == 0);
+        chmod(deniedDir.fileSystemRepresentation, 0700);
+    }
 
     /* Single image file copied from Finder advertises file formats AND lazy PNG/DIB
        (still without CF_UNICODETEXT filename) so Windows chat apps (Teams/WeChat)

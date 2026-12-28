@@ -31,11 +31,8 @@
 "client.menu.minimize" = "しまう";
 "client.menu.quit" = "MacRemote Client を終了";
 "client.menu.window" = "ウインドウ";
-"client.mode.highDetail" = "超滑らか LAN · AVC444v2 · RDPEUDP · ネイティブ HiDPI";
 "client.mode.lowDetail" = "低帯域滑らか · AVC420 · RDPEUDP · 最大 1080p";
-"client.quickConnect.title" = "リモートコンピュータに接続";
 "client.window.confirmTitle" = "RDP 接続の確認";
-"client.window.mainTitle" = "MacRemote Client";
 "common.cancel" = "キャンセル";
 "common.close" = "閉じる";
 "common.delete" = "削除";
@@ -229,7 +226,6 @@
 "session.waitingClient" = "クライアント待機中";
 "statusItem.tooltip" = "MacRemote 設定";
 "tab.connect" = "接続";
-"tab.mode" = "モード";
 "tab.sectionA11y" = "MacRemote セクション";
 "tab.share" = "この Mac を共有";
 "telemetry.connecting" = "接続中…";
@@ -253,3 +249,6 @@
 "session.sectionTitle" = "セッション";
 "server.launchAtLogin" = "ログイン時に開く";
 "server.loginItemApproval" = "システム設定で許可…";
+"permission.files.banner.dismiss" = "閉じる";
+"permission.files.banner.openSettings" = "設定";
+"permission.files.banner.title" = "設定でフォルダアクセスを許可して再試行してください";

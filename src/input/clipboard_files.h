@@ -28,6 +28,10 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSPasteboardType const MRClipboardRemoteFileMarkerType;
 extern NSPasteboardType const MRClipboardTransientMarkerType;
 
+/* Distributed notification posted (with no filenames/paths) when macOS TCC
+ * denies local file access during RDP clipboard copy/paste. */
+#define MR_CLIPBOARD_FILE_ACCESS_DENIED_NOTIFICATION "dev.macremote.fileAccessDenied"
+
 /* MS-RDPECLIP FileContents flags (mirrored here to keep this module decoupled
  * from FreeRDP headers for standalone compilation and testing). */
 #define MR_CLIPBOARD_FILECONTENTS_SIZE 0x00000001U
@@ -74,8 +78,14 @@ NSArray<MRClipboardFileEntry *> *_Nullable mr_clipboard_parse_file_group_descrip
 + (nullable NSArray<NSURL *> *)fileURLsFromPasteboard:(NSPasteboard *)pasteboard;
 + (nullable instancetype)fileSetFromPasteboard:(NSPasteboard *)pasteboard
                                       maxItems:(uint32_t)maxItems;
++ (nullable instancetype)fileSetFromPasteboard:(NSPasteboard *)pasteboard
+                                      maxItems:(uint32_t)maxItems
+                              permissionDenied:(BOOL *_Nullable)outPermissionDenied;
 + (nullable instancetype)fileSetFromFileURLs:(NSArray<NSURL *> *)urls
                                     maxItems:(uint32_t)maxItems;
++ (nullable instancetype)fileSetFromFileURLs:(NSArray<NSURL *> *)urls
+                                    maxItems:(uint32_t)maxItems
+                            permissionDenied:(BOOL *_Nullable)outPermissionDenied;
 
 - (BOOL)sizeForListIndex:(uint32_t)listIndex outSize:(uint64_t *)outSize;
 - (nullable NSData *)readRangeForListIndex:(uint32_t)listIndex

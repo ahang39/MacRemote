@@ -31,11 +31,8 @@
 "client.menu.minimize" = "最小化";
 "client.menu.quit" = "退出 MacRemote Client";
 "client.menu.window" = "窗口";
-"client.mode.highDetail" = "超流畅局域网 · AVC444v2 · RDPEUDP · 原生 HiDPI";
 "client.mode.lowDetail" = "低带宽流畅 · AVC420 · RDPEUDP · 最高 1080p";
-"client.quickConnect.title" = "连接到远程电脑";
 "client.window.confirmTitle" = "确认 RDP 连接";
-"client.window.mainTitle" = "MacRemote Client";
 "common.cancel" = "取消";
 "common.close" = "关闭";
 "common.delete" = "删除";
@@ -229,7 +226,6 @@
 "session.waitingClient" = "等待客户端连接";
 "statusItem.tooltip" = "MacRemote 设置";
 "tab.connect" = "连接";
-"tab.mode" = "模式";
 "tab.sectionA11y" = "MacRemote 分区";
 "tab.share" = "共享此 Mac";
 "telemetry.connecting" = "正在连接…";
@@ -253,3 +249,6 @@
 "session.sectionTitle" = "会话";
 "server.launchAtLogin" = "登录时自动启动";
 "server.loginItemApproval" = "前往系统设置授权…";
+"permission.files.banner.dismiss" = "关闭";
+"permission.files.banner.openSettings" = "设置";
+"permission.files.banner.title" = "请在设置中允许文件夹访问后重试";

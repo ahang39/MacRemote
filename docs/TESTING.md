@@ -324,6 +324,19 @@ authentication logs. A successful offline settings self-test is not an
 end-to-end gateway compatibility result.
 
 
+## Pinned client in the Dock
+
+1. During a client session, choose Options → Keep in Dock for the session app.
+   Minimize the session and verify a Dock click restores it.
+2. Close the last session. With MacRemote still running, click the pinned
+   client. Verify the menu bar popover opens, no standalone connection form
+   appears, and the idle client exits. Dismiss the popover and repeat.
+3. Quit MacRemote and repeat the Dock click. Verify the same popover opens
+   on cold launch. Normal login startup should remain silent.
+4. With the client closed, open an untrusted test `.rdp` file and then an
+   untrusted `rdp://` URL separately. Each should show only the connection
+   confirmation. Cancel each without connecting.
+
 ## Application update acceptance
 
 - Both signed release DMGs contain the pinned Sparkle framework, its helpers,

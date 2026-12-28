@@ -31,11 +31,8 @@
 "client.menu.minimize" = "Minimizar";
 "client.menu.quit" = "Salir de MacRemote Client";
 "client.menu.window" = "Ventana";
-"client.mode.highDetail" = "LAN ultrafluido · AVC444v2 · RDPEUDP · HiDPI nativo";
 "client.mode.lowDetail" = "Bajo ancho de banda fluido · AVC420 · RDPEUDP · máx. 1080p";
-"client.quickConnect.title" = "Conectar a equipo remoto";
 "client.window.confirmTitle" = "Confirmar conexión RDP";
-"client.window.mainTitle" = "MacRemote Client";
 "common.cancel" = "Cancelar";
 "common.close" = "Cerrar";
 "common.delete" = "Eliminar";
@@ -229,7 +226,6 @@
 "session.waitingClient" = "Esperando cliente";
 "statusItem.tooltip" = "Ajustes de MacRemote";
 "tab.connect" = "Conectar";
-"tab.mode" = "Modo";
 "tab.sectionA11y" = "Sección de MacRemote";
 "tab.share" = "Compartir este Mac";
 "telemetry.connecting" = "Conectando…";
@@ -253,3 +249,6 @@
 "session.sectionTitle" = "Sesión";
 "server.launchAtLogin" = "Abrir al iniciar sesión";
 "server.loginItemApproval" = "Permitir en Ajustes del Sistema…";
+"permission.files.banner.dismiss" = "Cerrar";
+"permission.files.banner.openSettings" = "Ajustes";
+"permission.files.banner.title" = "Permite el acceso a carpetas en Ajustes e inténtalo de nuevo";

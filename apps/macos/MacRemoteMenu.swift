@@ -176,6 +176,34 @@ struct MacRemoteMenu: View {
             .padding(.vertical, 10)
             .background(MR.bannerFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        if controller.fileAccessNeeded {
+            HStack(spacing: 8) {
+                Image(systemName: "folder.badge.questionmark")
+                    .font(.system(size: 14, weight: .medium))
+                    .accessibilityHidden(true)
+                Text(L10n.tr("permission.files.banner.title", default: "Allow folder access in Settings and retry"))
+                    .font(.system(size: 12, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button(L10n.tr("permission.files.banner.openSettings", default: "Settings")) {
+                    controller.openFileAccessSettings()
+                }
+                .buttonStyle(MRPrimaryButtonStyle(compact: true))
+                Button {
+                    controller.dismissFileAccessNotice()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.tr("permission.files.banner.dismiss", default: "Dismiss"))
+            }
+            .foregroundStyle(MR.bannerText)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(MR.bannerFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
     }
 
     private var sessionSection: some View {

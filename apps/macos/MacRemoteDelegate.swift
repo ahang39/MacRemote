@@ -47,6 +47,7 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
             Task { @MainActor in self?.reanchorSettingsAfterDisplayChange() }
         }
         LoginItemSettings.shared.registerDefault()
+        MacRemoteController.shared.startMonitoringFileAccess()
         MacRemoteController.shared.refresh()
         UpdateController.shared.start()
         // Consume the one-time restart marker written by older Sparkle builds.
@@ -60,6 +61,10 @@ final class MacRemoteDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegat
             DispatchQueue.main.async {
                 MacRemoteController.shared.start()
             }
+        }
+        // A running app receives applicationShouldHandleReopen instead.
+        if CommandLine.arguments.contains("--show-settings") {
+            DispatchQueue.main.async { [weak self] in self?.showSettingsPopover() }
         }
     }
 

@@ -460,6 +460,46 @@ static void test_oversized_rejection_and_timeout_cancellation(void)
     [fm removeItemAtPath:cacheRoot error:nil];
 }
 
+static void test_permission_denied_is_not_silent(void)
+{
+    if (geteuid() == 0)
+        return; /* root bypasses chmod 0000 */
+    NSString *root = make_temp_dir(@"mr-clip-perm");
+    NSFileManager *fm = [NSFileManager defaultManager];
+
+    /* Unreadable directory fails scan immediately with permissionDenied=YES. */
+    NSString *lockedDir = [root stringByAppendingPathComponent:@"LockedDir"];
+    MUST([fm createDirectoryAtPath:lockedDir withIntermediateDirectories:YES attributes:nil error:nil]);
+    MUST(chmod(lockedDir.fileSystemRepresentation, 0000) == 0);
+
+    BOOL denied = NO;
+    MRClipboardLocalFileSet *set = [MRClipboardLocalFileSet
+        fileSetFromFileURLs:@[[NSURL fileURLWithPath:lockedDir]]
+                   maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS
+           permissionDenied:&denied];
+    MUST(set == nil);
+    MUST(denied == YES);
+
+    /* Unreadable regular file is not eagerly open()'d during copy (avoids slowing
+     * large copies or hydrating iCloud placeholders), and reports error on read. */
+    NSString *lockedFile = [root stringByAppendingPathComponent:@"secret.txt"];
+    MUST([[@"secret" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:lockedFile atomically:YES]);
+    MUST(chmod(lockedFile.fileSystemRepresentation, 0000) == 0);
+
+    denied = NO;
+    set = [MRClipboardLocalFileSet
+        fileSetFromFileURLs:@[[NSURL fileURLWithPath:lockedFile]]
+                   maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS
+           permissionDenied:&denied];
+    MUST(set != nil && !denied);
+    BOOL readErr = NO;
+    MUST([set readRangeForListIndex:0 offset:0 length:16 outError:&readErr] == nil && readErr);
+
+    chmod(lockedFile.fileSystemRepresentation, 0600);
+    chmod(lockedDir.fileSystemRepresentation, 0700);
+    [fm removeItemAtPath:root error:nil];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -467,7 +507,8 @@ int main(void)
         test_local_file_set_and_descriptor_roundtrip();
         test_lazy_ondemand_pull_folder_and_multifile();
         test_oversized_rejection_and_timeout_cancellation();
-        puts("PASS: clipboard file path safety, descriptor codec, lazy on-demand pull, limits, timeout and cache pruning");
+        test_permission_denied_is_not_silent();
+        puts("PASS: clipboard file path safety, descriptor codec, lazy on-demand pull, limits, timeout, permissions and cache pruning");
     }
     return 0;
 }

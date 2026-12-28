@@ -354,13 +354,16 @@ static void sync_local_on_main(MRClientClipboardState *state, NSPasteboard *pb, 
         state->preparingLocal = YES;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             @autoreleasepool {
+                BOOL permissionDenied = NO;
                 MRClipboardLocalFileSet *files =
-                    [MRClipboardLocalFileSet fileSetFromFileURLs:urls maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS];
+                    [MRClipboardLocalFileSet fileSetFromFileURLs:urls
+                                                        maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS
+                                                permissionDenied:&permissionDenied];
                 dispatch_async(dispatch_get_main_queue(), ^{
                     state->preparingLocal = NO;
                     if (files)
                         publish_local_on_main(state, pb, currentCount, generation, nil, nil, files);
-                    else
+                    else if (!permissionDenied)
                         prepare_text_image_on_main(state, pb, currentCount, generation);
                     if (!state->preparingLocal)
                         sync_local_on_main(state, pb, NO);

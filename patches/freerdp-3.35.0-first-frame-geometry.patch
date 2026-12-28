@@ -1,0 +1,37 @@
+diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
+index 5f632f4..669b16f 100644
+--- a/server/shadow/Mac/mac_shadow.c
++++ b/server/shadow/Mac/mac_shadow.c
+@@ -1663,7 +1663,8 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+ 			if (connected)
+ 			{
+-				const BOOL started = mac_shadow_capture_restart(mac);
+-				lost = !started;
+-				if (started)
++				/* The first peer may have restored a different output while idle. */
++				lost = TRUE;
++				mac_shadow_displays_changed(mac, &lost);
++				if (!lost)
+ 				{
+ 					WLog_INFO(TAG, "screen and audio capture started (client connected)");
+diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
+index e4e3676..bfdb5d1 100644
+--- a/server/shadow/shadow_client.c
++++ b/server/shadow/shadow_client.c
+@@ -945,6 +945,8 @@ static BOOL shadow_client_activate(freerdp_peer* peer)
+ 	WINPR_ASSERT(client);
+ 
+-	/* Resize client if necessary */
+-	if (shadow_client_recalc_desktop_size(client))
++	/* The idle surface can predate the first peer's display profile.
++	 * Let the frame update path negotiate its size with a stable surface.
++	 * Only an outstanding DesktopResize needs confirmation here. */
++	if (client->resizeRequested && shadow_client_recalc_desktop_size(client))
+ 		return shadow_send_desktop_resize(client);
+ 
+@@ -3228,5 +3230,4 @@ static BOOL shadow_client_send_resize(rdpShadowClient* client, SHADOW_GFX_STATUS
+ 	if (!shadow_send_desktop_resize(client))
+ 		return FALSE;
+-	shadow_reset_desktop_resize(client);
+ 
+ 	/* Clear my invalidRegion. shadow_client_activate refreshes fullscreen */

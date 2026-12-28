@@ -31,11 +31,8 @@
 "client.menu.minimize" = "縮到最小";
 "client.menu.quit" = "結束 MacRemote Client";
 "client.menu.window" = "視窗";
-"client.mode.highDetail" = "超流暢區域網路 · AVC444v2 · RDPEUDP · 原生 HiDPI";
 "client.mode.lowDetail" = "低頻寬流暢 · AVC420 · RDPEUDP · 最高 1080p";
-"client.quickConnect.title" = "連線至遠端電腦";
 "client.window.confirmTitle" = "確認 RDP 連線";
-"client.window.mainTitle" = "MacRemote Client";
 "common.cancel" = "取消";
 "common.close" = "關閉";
 "common.delete" = "刪除";
@@ -229,7 +226,6 @@
 "session.waitingClient" = "等待用戶端連線";
 "statusItem.tooltip" = "MacRemote 設定";
 "tab.connect" = "連線";
-"tab.mode" = "模式";
 "tab.sectionA11y" = "MacRemote 區段";
 "tab.share" = "共享此 Mac";
 "telemetry.connecting" = "正在連線…";
@@ -253,3 +249,6 @@
 "session.sectionTitle" = "工作階段";
 "server.launchAtLogin" = "登入時自動啟動";
 "server.loginItemApproval" = "前往系統設定授權…";
+"permission.files.banner.dismiss" = "關閉";
+"permission.files.banner.openSettings" = "設定";
+"permission.files.banner.title" = "請在設定中允許檔案夾存取後重試";

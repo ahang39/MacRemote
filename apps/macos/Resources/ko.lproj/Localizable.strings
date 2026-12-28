@@ -31,11 +31,8 @@
 "client.menu.minimize" = "최소화";
 "client.menu.quit" = "MacRemote Client 종료";
 "client.menu.window" = "윈도우";
-"client.mode.highDetail" = "초저지연 LAN · AVC444v2 · RDPEUDP · 네이티브 HiDPI";
 "client.mode.lowDetail" = "저대역폭 부드러움 · AVC420 · RDPEUDP · 최대 1080p";
-"client.quickConnect.title" = "원격 컴퓨터에 연결";
 "client.window.confirmTitle" = "RDP 연결 확인";
-"client.window.mainTitle" = "MacRemote Client";
 "common.cancel" = "취소";
 "common.close" = "닫기";
 "common.delete" = "삭제";
@@ -229,7 +226,6 @@
 "session.waitingClient" = "클라이언트 대기 중";
 "statusItem.tooltip" = "MacRemote 설정";
 "tab.connect" = "연결";
-"tab.mode" = "모드";
 "tab.sectionA11y" = "MacRemote 섹션";
 "tab.share" = "이 Mac 공유";
 "telemetry.connecting" = "연결 중…";
@@ -253,3 +249,6 @@
 "session.sectionTitle" = "세션";
 "server.launchAtLogin" = "로그인 시 열기";
 "server.loginItemApproval" = "시스템 설정에서 허용…";
+"permission.files.banner.dismiss" = "닫기";
+"permission.files.banner.openSettings" = "설정";
+"permission.files.banner.title" = "설정에서 폴더 접근을 허용한 후 다시 시도하세요";

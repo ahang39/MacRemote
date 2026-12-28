@@ -237,12 +237,15 @@ static void mr_clipboard_sync_local(MRClipboardSession *initial)
     if (!needFiles && !needFallback)
         return;
     BOOL marker = mr_clipboard_pasteboard_has_remote_file_marker(pb);
+    BOOL permissionDenied = NO;
     MRClipboardLocalFileSet *files = !marker && needFiles
-        ? [MRClipboardLocalFileSet fileSetFromPasteboard:pb maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS]
+        ? [MRClipboardLocalFileSet fileSetFromPasteboard:pb
+                                                maxItems:MR_CLIPBOARD_FILE_MAX_ITEMS
+                                        permissionDenied:&permissionDenied]
         : nil;
     NSString *text = nil;
     NSData *png = nil;
-    if (!marker && (!files.count || needFallback)) {
+    if (!marker && !permissionDenied && (!files.count || needFallback)) {
         text = [pb stringForType:NSPasteboardTypeString];
         png = mr_clipboard_png_from_pasteboard(pb);
     }
@@ -260,6 +263,8 @@ static void mr_clipboard_sync_local(MRClipboardSession *initial)
             continue;
         session.lastChange = change;
         if (marker || (session.pendingRemoteFormat && session.remoteOfferChange == change))
+            continue;
+        if (permissionDenied && !files.count)
             continue;
         if (session.remoteFileBatch) {
             [batchesToCancel addObject:session.remoteFileBatch];
@@ -753,9 +758,13 @@ static UINT mr_client_file_contents_request(CliprdrServerContext *channel,
         MRClipboardLocalFileSet *fileSet = nil;
         [mr_clipboard_lock lock];
         if (!session.closing) {
-            fileSet = request->haveClipDataId
-                ? session.lockedLocalFiles[@(request->clipDataId)]
-                : session.fileSnapshot;
+            if (request->haveClipDataId) {
+                fileSet = session.lockedLocalFiles[@(request->clipDataId)];
+                if (!fileSet && request->clipDataId == 0 && session.lockedLocalFiles.count == 0)
+                    fileSet = session.fileSnapshot;
+            } else {
+                fileSet = session.fileSnapshot;
+            }
         }
         [mr_clipboard_lock unlock];
 

@@ -1,5 +1,6 @@
 #import "clipboard_files.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -13,6 +14,29 @@
 
 NSPasteboardType const MRClipboardRemoteFileMarkerType = @"dev.macremote.remote-file-promise";
 NSPasteboardType const MRClipboardTransientMarkerType = @"org.nspasteboard.TransientType";
+
+static void report_file_access_denied(int errCode)
+{
+    fprintf(stderr,
+            "MacRemote clipboard: local file access denied (errno=%d); allow Files & Folders in System Settings\n",
+            errCode);
+    [[NSDistributedNotificationCenter defaultCenter]
+        postNotificationName:@MR_CLIPBOARD_FILE_ACCESS_DENIED_NOTIFICATION
+                      object:nil
+                    userInfo:nil
+          deliverImmediately:YES];
+}
+
+static BOOL is_permission_error(NSError *error)
+{
+    if (!error)
+        return NO;
+    if ([error.domain isEqualToString:NSPOSIXErrorDomain])
+        return error.code == EPERM || error.code == EACCES;
+    if ([error.domain isEqualToString:NSCocoaErrorDomain])
+        return error.code == NSFileReadNoPermissionError;
+    return NO;
+}
 
 /* MS-RDPECLIP FILEDESCRIPTORW wire layout constants. */
 static const size_t kFileDescriptorWireSize = 592;
@@ -329,8 +353,17 @@ static NSString *_Nullable unique_top_level_name(NSString *baseName,
 static BOOL append_local_directory_children(NSString *dirPath,
                                             NSString *winPrefix,
                                             uint32_t maxItems,
-                                            NSMutableArray<MRClipboardLocalFileItem *> *outItems)
+                                            NSMutableArray<MRClipboardLocalFileItem *> *outItems,
+                                            BOOL *outPermissionDenied)
 {
+    DIR *dir = opendir(dirPath.fileSystemRepresentation);
+    if (!dir) {
+        if ((errno == EPERM || errno == EACCES) && outPermissionDenied)
+            *outPermissionDenied = YES;
+        return NO;
+    }
+    closedir(dir);
+
     NSFileManager *fm = [NSFileManager defaultManager];
     NSURL *dirURL = [NSURL fileURLWithPath:dirPath isDirectory:YES];
     NSArray<NSURLResourceKey> *keys = @[
@@ -340,13 +373,17 @@ static BOOL append_local_directory_children(NSString *dirPath,
         NSURLFileSizeKey,
         NSURLContentModificationDateKey,
     ];
+    __block BOOL deniedInTree = NO;
     NSDirectoryEnumerator<NSURL *> *enumerator =
         [fm enumeratorAtURL:dirURL
         includingPropertiesForKeys:keys
                            options:0
                       errorHandler:^BOOL(NSURL *url, NSError *error) {
                           (void)url;
-                          (void)error;
+                          if (is_permission_error(error)) {
+                              deniedInTree = YES;
+                              return NO;
+                          }
                           return YES;
                       }];
 
@@ -398,6 +435,11 @@ static BOOL append_local_directory_children(NSString *dirPath,
         item.modificationDate = mtime;
         [outItems addObject:item];
     }
+    if (deniedInTree) {
+        if (outPermissionDenied)
+            *outPermissionDenied = YES;
+        return NO;
+    }
     return YES;
 }
 
@@ -441,8 +483,11 @@ static BOOL is_supported_image_extension(NSString *path)
         return nil;
     MRClipboardLocalFileItem *item = self.items[0];
     int fd = open(item.localPath.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW);
-    if (fd < 0)
+    if (fd < 0) {
+        if (errno == EPERM || errno == EACCES)
+            report_file_access_denied(errno);
         return nil;
+    }
 
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
@@ -487,8 +532,19 @@ static BOOL is_supported_image_extension(NSString *path)
 + (nullable instancetype)fileSetFromPasteboard:(NSPasteboard *)pasteboard
                                       maxItems:(uint32_t)maxItems
 {
+    return [self fileSetFromPasteboard:pasteboard maxItems:maxItems permissionDenied:NULL];
+}
+
++ (nullable instancetype)fileSetFromPasteboard:(NSPasteboard *)pasteboard
+                                      maxItems:(uint32_t)maxItems
+                              permissionDenied:(BOOL *_Nullable)outPermissionDenied
+{
+    if (outPermissionDenied)
+        *outPermissionDenied = NO;
     NSArray<NSURL *> *urls = [self fileURLsFromPasteboard:pasteboard];
-    return urls.count ? [self fileSetFromFileURLs:urls maxItems:maxItems] : nil;
+    return urls.count
+        ? [self fileSetFromFileURLs:urls maxItems:maxItems permissionDenied:outPermissionDenied]
+        : nil;
 }
 
 + (nullable NSArray<NSURL *> *)fileURLsFromPasteboard:(NSPasteboard *)pasteboard
@@ -518,12 +574,23 @@ static BOOL is_supported_image_extension(NSString *path)
 + (nullable instancetype)fileSetFromFileURLs:(NSArray<NSURL *> *)urls
                                     maxItems:(uint32_t)maxItems
 {
+    return [self fileSetFromFileURLs:urls maxItems:maxItems permissionDenied:NULL];
+}
+
++ (nullable instancetype)fileSetFromFileURLs:(NSArray<NSURL *> *)urls
+                                    maxItems:(uint32_t)maxItems
+                            permissionDenied:(BOOL *_Nullable)outPermissionDenied
+{
+    if (outPermissionDenied)
+        *outPermissionDenied = NO;
     if (urls.count == 0)
         return nil;
     uint32_t limit = maxItems > 0 ? maxItems : MR_CLIPBOARD_FILE_MAX_ITEMS;
 
     NSMutableArray<MRClipboardLocalFileItem *> *collected = [NSMutableArray array];
     NSMutableSet<NSString *> *usedTopNames = [NSMutableSet set];
+    BOOL sawPermissionDenied = NO;
+    int lastPermissionErrno = EPERM;
 
     for (NSURL *rawURL in urls) {
         if (collected.count >= limit)
@@ -538,9 +605,8 @@ static BOOL is_supported_image_extension(NSString *path)
         struct stat st;
         if (lstat(url.fileSystemRepresentation, &st) != 0) {
             if (errno == EPERM || errno == EACCES) {
-                fprintf(stderr,
-                        "MacRemote clipboard: local file access denied (errno=%d); grant folder permission in System Settings\n",
-                        errno);
+                sawPermissionDenied = YES;
+                lastPermissionErrno = errno;
             }
             continue;
         }
@@ -565,9 +631,26 @@ static BOOL is_supported_image_extension(NSString *path)
         [collected addObject:top];
 
         if (isDir) {
-            if (!append_local_directory_children(url.path, topName, limit, collected))
+            BOOL dirDenied = NO;
+            if (!append_local_directory_children(url.path, topName, limit, collected, &dirDenied)) {
+                if (dirDenied) {
+                    sawPermissionDenied = YES;
+                    lastPermissionErrno = EPERM;
+                    if (outPermissionDenied)
+                        *outPermissionDenied = YES;
+                    report_file_access_denied(lastPermissionErrno);
+                }
                 return nil;
+            }
         }
+    }
+
+    if (sawPermissionDenied) {
+        if (outPermissionDenied)
+            *outPermissionDenied = YES;
+        report_file_access_denied(lastPermissionErrno);
+        if (collected.count == 0)
+            return nil;
     }
 
     if (collected.count == 0)
@@ -618,6 +701,8 @@ static BOOL is_supported_image_extension(NSString *path)
 
     int fd = open(item.localPath.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW);
     if (fd < 0) {
+        if (errno == EPERM || errno == EACCES)
+            report_file_access_denied(errno);
         if (outError) *outError = YES;
         return nil;
     }

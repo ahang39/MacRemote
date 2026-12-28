@@ -41,6 +41,7 @@ final class MacRemoteController: ObservableObject {
     }
     @Published private(set) var account = NSUserName()
     @Published private(set) var screenCaptureGranted: Bool?
+    @Published private(set) var fileAccessNeeded = false
     @Published var port = ListenPortSettings.load() {
         didSet { ListenPortSettings.save(port) }
     }
@@ -66,6 +67,7 @@ final class MacRemoteController: ObservableObject {
     private var logFile: FileHandle?
     private var startedAt: TimeInterval = 0
     private var restartAttempts = 0
+    private var fileAccessObserver: NSObjectProtocol?
 
     init(executable: URL = Bundle.main.bundleURL
             .appendingPathComponent("Contents/MacOS/macremote-server"),
@@ -293,5 +295,30 @@ final class MacRemoteController: ObservableObject {
         ) {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    func startMonitoringFileAccess() {
+        guard fileAccessObserver == nil else { return }
+        fileAccessObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("dev.macremote.fileAccessDenied"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.fileAccessNeeded = true
+            }
+        }
+    }
+
+    func openFileAccessSettings() {
+        if let url = URL(string:
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+        ) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func dismissFileAccessNotice() {
+        fileAccessNeeded = false
     }
 }

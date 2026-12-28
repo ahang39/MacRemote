@@ -64,9 +64,17 @@ needed.
 | patches/freerdp-3.35.0-h264-streaming.patch | Low-latency SPS VUI rewrite, VideoToolbox DataRateLimits, byte pacer, FPS gate and ACK RTT telemetry |
 | patches/freerdp-3.35.0-ack-pacing.patch | Idle refinement batches and separate telemetry and diagnostic in-flight peaks |
 | patches/freerdp-3.35.0-shadow-output-geometry.patch | Version-controlled FreeRDP 3.35.0 display geometry integration |
+| patches/freerdp-3.35.0-first-frame-geometry.patch | Negotiate desktop size from the first captured frame |
 
-The fixed RDP surface is selected at server startup. CoreGraphics logical
-desktop changes rebuild capture without live RDP surface resizing. The common
+Server startup selects the idle surface. The first authenticated client
+restores its output profile before waking capture. The capture thread reads
+the restored geometry before starting ScreenCaptureKit. Shadow checks the
+desktop size on frame updates and confirms outstanding resize requests on
+reactivation. A 1920×1080 client with a saved 1920×1080 output should see
+no resize even when the idle surface was 2304×1296.
+
+CoreGraphics logical desktop changes alone rebuild capture without changing
+the RDP output size. The common
 surface viewport maps video, pointer input and cursor feedback, including
 letterbox/pillarbox offsets.
 

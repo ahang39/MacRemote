@@ -166,10 +166,13 @@ static BOOL macremote_extended_mouse(rdpShadowSubsystem *s, rdpShadowClient *c,
 
 static BOOL macremote_connect(rdpShadowSubsystem *s, rdpShadowClient *c)
 {
-    if (macremote_input_original.connect && !macremote_input_original.connect(s, c))
-        return FALSE;
-    mr_remote_audio_attach(c);
+    /* Shadow wakes the capture thread when it registers the first client. */
     mr_client_preferences_connect(c);
+    if (macremote_input_original.connect && !macremote_input_original.connect(s, c)) {
+        mr_client_preferences_disconnect(c);
+        return FALSE;
+    }
+    mr_remote_audio_attach(c);
     return TRUE;
 }
 
