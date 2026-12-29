@@ -20,7 +20,7 @@ index 0000000..9380f43
 +}
 +#endif
 diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
-index b69de68..86af358 100644
+index aa448af..d417a97 100644
 --- a/server/shadow/shadow_client.c
 +++ b/server/shadow/shadow_client.c
 @@ -39,6 +39,7 @@
@@ -31,7 +31,7 @@ index b69de68..86af358 100644
  
  #define TAG CLIENT_TAG("shadow")
  
-@@ -662,6 +663,18 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
+@@ -663,6 +664,18 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
  			return FALSE;
  	}
  
@@ -50,7 +50,7 @@ index b69de68..86af358 100644
  	WLog_INFO(TAG, "Client from %s is activated (%" PRIu32 "x%" PRIu32 "@%" PRIu32 ")",
  	          peer->hostname, freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth),
  	          freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight),
-@@ -690,7 +703,12 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
+@@ -691,7 +704,12 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
  
  		if (authStatus < 0)
  		{
@@ -64,7 +64,7 @@ index b69de68..86af358 100644
  			/* Say why before the connection goes, or the client takes it for a network
  			 * failure and keeps reconnecting with the same wrong password. */
  			freerdp_set_error_info(peer->context->rdp, ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES);
-@@ -2866,7 +2884,9 @@ static BOOL shadow_client_send_surface_update(rdpShadowClient* client, SHADOW_GF
+@@ -2867,7 +2885,9 @@ static BOOL shadow_client_send_surface_update(rdpShadowClient* client, SHADOW_GF
  			ret = TRUE;
  		}
  	}

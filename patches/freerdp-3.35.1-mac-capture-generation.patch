@@ -39,60 +39,63 @@ index fff2bf2..4e54bda 100644
  
  #ifdef __cplusplus
 diff --git a/server/shadow/Mac/mac_capture.m b/server/shadow/Mac/mac_capture.m
-index 07a3e65..da7b9bf 100644
+index 1657f89..5ce2286 100644
 --- a/server/shadow/Mac/mac_capture.m
 +++ b/server/shadow/Mac/mac_capture.m
-@@ -77,6 +77,8 @@ - (void)dealloc
+@@ -80,6 +80,9 @@ - (void)dealloc
  
  - (void)onScreen:(CMSampleBufferRef)sampleBuffer
  {
-+    if (!mr_capture_generation_current(config.generationOwner, config.generation))
-+        return;
++	const macCaptureConfig cfg = self.config;
++	if (!mr_capture_generation_current(cfg.generationOwner, cfg.generation))
++		return;
  	CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, false);
  	if (!attachments || (CFArrayGetCount(attachments) < 1))
  		return;
-@@ -131,7 +133,8 @@ - (void)onScreen:(CMSampleBufferRef)sampleBuffer
+@@ -136,8 +139,8 @@ - (void)onScreen:(CMSampleBufferRef)sampleBuffer
  		used = 1;
  	}
  
--	config.onFrame(config.context, frame, rects, used);
-+    if (mr_capture_generation_current(config.generationOwner, config.generation))
-+        config.onFrame(config.context, config.generation, frame, rects, used);
+-	const macCaptureConfig cfg = self.config;
+-	cfg.onFrame(cfg.context, frame, rects, used);
++	if (mr_capture_generation_current(cfg.generationOwner, cfg.generation))
++		cfg.onFrame(cfg.context, cfg.generation, frame, rects, used);
  
  	if (rects != stackRects)
  		free(rects);
-@@ -139,6 +142,8 @@ - (void)onScreen:(CMSampleBufferRef)sampleBuffer
- 
+@@ -146,6 +149,8 @@ - (void)onScreen:(CMSampleBufferRef)sampleBuffer
  - (void)onAudio:(CMSampleBufferRef)sampleBuffer
  {
-+    if (!mr_capture_generation_current(config.generationOwner, config.generation))
-+        return;
- 	if (!config.onAudio)
+ 	const macCaptureConfig cfg = self.config;
++	if (!mr_capture_generation_current(cfg.generationOwner, cfg.generation))
++		return;
+ 	float *audioBuffer = NULL;
+ 	if (!cfg.onAudio)
  		return;
- 
-@@ -204,7 +209,9 @@ - (void)onAudio:(CMSampleBufferRef)sampleBuffer
+@@ -214,7 +219,8 @@ - (void)onAudio:(CMSampleBufferRef)sampleBuffer
  		}
  	}
  
--	config.onAudio(config.context, audioBuffer, frames, channels, (UINT32)asbd->mSampleRate);
-+    if (mr_capture_generation_current(config.generationOwner, config.generation))
-+        config.onAudio(config.context, audioBuffer, frames,
-+                       channels, (UINT32)asbd->mSampleRate);
+-	cfg.onAudio(cfg.context, audioBuffer, frames, channels, (UINT32)asbd->mSampleRate);
++	if (mr_capture_generation_current(cfg.generationOwner, cfg.generation))
++		cfg.onAudio(cfg.context, audioBuffer, frames, channels, (UINT32)asbd->mSampleRate);
  
  out:
  	if (block)
-@@ -238,11 +245,13 @@ - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error
+@@ -248,12 +254,14 @@ - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error
  {
  	WINPR_UNUSED(stream);
- 	atomic_store(&stopped, true);
-+    if (!mr_capture_generation_current(config.generationOwner, config.generation))
-+        return;
+ 	self.stopped = YES;
++	const macCaptureConfig cfg = self.config;
++	if (!mr_capture_generation_current(cfg.generationOwner, cfg.generation))
++		return;
  	WLog_WARN(TAG, "screen capture stopped: %s (%s %ld)",
  	          error ? error.localizedDescription.UTF8String : "no reason given",
  	          error ? error.domain.UTF8String : "-", error ? (long)error.code : 0L);
- 	if (config.onStopped)
--		config.onStopped(config.context);
-+        config.onStopped(config.context, config.generation);
+-	const macCaptureConfig cfg = self.config;
+ 	if (cfg.onStopped)
+-		cfg.onStopped(cfg.context);
++		cfg.onStopped(cfg.context, cfg.generation);
  }
  
  @end
@@ -123,7 +126,7 @@ index 0000000..59e984b
 +}
 +#endif
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 560cdb7..4f2ab52 100644
+index 5d1d12e..c122427 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -713,11 +713,13 @@ static int mac_shadow_pam_authenticate(WINPR_ATTR_UNUSED rdpShadowSubsystem* sub
@@ -142,7 +145,7 @@ index 560cdb7..4f2ab52 100644
  	if (!mac_shadow_has_clients(mac))
  		return;
  
-@@ -750,10 +752,12 @@ static void mac_shadow_on_frame(void* context, CVPixelBufferRef frame, const CGR
+@@ -751,10 +753,12 @@ static void mac_shadow_on_frame(void* context, CVPixelBufferRef frame, const CGR
  	(void)SetEvent(mac->frameEvent);
  }
  
@@ -156,7 +159,7 @@ index 560cdb7..4f2ab52 100644
  
  	/* the subsystem thread makes a new stream once the display is back */
  	(void)SetEvent(mac->lostEvent);
-@@ -1457,6 +1461,7 @@ static BOOL mac_shadow_capture_restart(macShadowSubsystem* mac)
+@@ -1461,6 +1465,7 @@ static BOOL mac_shadow_capture_restart(macShadowSubsystem* mac)
  	if (!CGDisplayIsActive(mac->display) || CGDisplayIsAsleep(mac->display))
  		return FALSE;
  
@@ -164,7 +167,7 @@ index 560cdb7..4f2ab52 100644
  	mac_capture_free(mac->capture);
  	mac->capture = mac_capture_new(&mac->config);
  	if (!mac->capture)
-@@ -1530,6 +1535,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -1534,6 +1539,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  	          "), %" PRIu32 "x%" PRIu32 " (was %" PRIu32 "x%" PRIu32 ")",
  	          ids[selected], selected, count, width, height, mac->width, mac->height);
  
@@ -172,7 +175,7 @@ index 560cdb7..4f2ab52 100644
  	mac_capture_stop(mac->capture);
  	mac_capture_free(mac->capture);
  	mac->capture = nullptr;
-@@ -1634,6 +1640,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1638,6 +1644,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  			}
  			else
  			{
@@ -180,7 +183,7 @@ index 560cdb7..4f2ab52 100644
  				mac_capture_free(mac->capture);
  				mac->capture = nullptr;
  				EnterCriticalSection(&mac->frameLock);
-@@ -1827,7 +1834,8 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
+@@ -1831,7 +1838,8 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
  		                              .onFrame = mac_shadow_on_frame,
  		                              .onAudio = audio ? mac_shadow_on_audio : nullptr,
  		                              .onStopped = mac_shadow_on_stopped,
@@ -190,7 +193,7 @@ index 560cdb7..4f2ab52 100644
  	mac->config = config;
  
  	/* Defer SCStream allocation until an authenticated client connects. */
-@@ -1865,6 +1873,7 @@ static int mac_shadow_subsystem_uninit(rdpShadowSubsystem* subsystem)
+@@ -1869,6 +1877,7 @@ static int mac_shadow_subsystem_uninit(rdpShadowSubsystem* subsystem)
  	mac_clipboard_free(mac->clipboard);
  	mac->clipboard = nullptr;
  
@@ -198,7 +201,7 @@ index 560cdb7..4f2ab52 100644
  	mac_capture_free(mac->capture);
  	mac->capture = nullptr;
  
-@@ -2115,6 +2124,7 @@ static rdpShadowSubsystem* mac_shadow_subsystem_new(void)
+@@ -2119,6 +2128,7 @@ static rdpShadowSubsystem* mac_shadow_subsystem_new(void)
  	if (!mac)
  		return nullptr;
  

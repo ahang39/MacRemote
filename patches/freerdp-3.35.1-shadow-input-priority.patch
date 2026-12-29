@@ -1,8 +1,8 @@
 diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
-index 9f954b1..b69de68 100644
+index bbf98b0..aa448af 100644
 --- a/server/shadow/shadow_client.c
 +++ b/server/shadow/shadow_client.c
-@@ -3608,6 +3608,16 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+@@ -3609,6 +3609,16 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  		if (status == WAIT_FAILED)
  			goto fail;
  
@@ -16,10 +16,10 @@ index 9f954b1..b69de68 100644
 +			goto fail;
 +		}
 +
- 		if (UpdateEvent && (WaitForSingleObject(UpdateEvent, 0) == WAIT_OBJECT_0))
- 		{
- 			/* The UpdateEvent means to start sending current frame. It is
-@@ -3686,13 +3696,6 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+ 		/* Rounds the subsystem dropped because this client did not take them in time (it waits a
+ 		 * second for each): their damage is gone, so the whole screen goes again. */
+ 		const UINT32 missed =
+@@ -3701,13 +3711,6 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  			(void)shadow_multiclient_consume(UpdateSubscriber);
  		}
  

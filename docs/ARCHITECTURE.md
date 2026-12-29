@@ -61,10 +61,10 @@ needed.
 | src/input/mac_clipboard.m | CLIPRDR sessions, advertised snapshots and one in-flight format request per client |
 | src/input/clipboard_formats.m | UTF-16/CRLF text and PNG/DIB codec boundary |
 | src/graphics/rdp_graphics.c | Standard 32-bit RDPGFX + H.264/AVC420 session configuration |
-| patches/freerdp-3.35.0-h264-streaming.patch | Low-latency SPS VUI rewrite, VideoToolbox DataRateLimits, byte pacer, FPS gate and ACK RTT telemetry |
-| patches/freerdp-3.35.0-ack-pacing.patch | Idle refinement batches and separate telemetry and diagnostic in-flight peaks |
-| patches/freerdp-3.35.0-shadow-output-geometry.patch | Version-controlled FreeRDP 3.35.0 display geometry integration |
-| patches/freerdp-3.35.0-first-frame-geometry.patch | Negotiate desktop size from the first captured frame |
+| patches/freerdp-3.35.1-h264-streaming.patch | Low-latency SPS VUI rewrite, VideoToolbox DataRateLimits, byte pacer, FPS gate and ACK RTT telemetry |
+| patches/freerdp-3.35.1-ack-pacing.patch | Idle refinement batches and separate telemetry and diagnostic in-flight peaks |
+| patches/freerdp-3.35.1-shadow-output-geometry.patch | Version-controlled FreeRDP 3.35.1 display geometry integration |
+| patches/freerdp-3.35.1-first-frame-geometry.patch | Negotiate desktop size from the first captured frame |
 
 Server startup selects the idle surface. The first authenticated client
 restores its output profile before waking capture. The capture thread reads

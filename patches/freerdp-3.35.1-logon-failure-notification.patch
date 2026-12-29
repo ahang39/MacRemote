@@ -36,7 +36,7 @@ index f0cc5a3..99715ac 100644
  }
  
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 75e0eaa..5f632f4 100644
+index 9e33340..ca3082f 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -717,17 +717,21 @@ static int mac_shadow_pam_authenticate(WINPR_ATTR_UNUSED rdpShadowSubsystem* sub
@@ -63,7 +63,7 @@ index 75e0eaa..5f632f4 100644
  #endif
  
 diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
-index 071bd3a..f9face4 100644
+index d378f61..7d44c1e 100644
 --- a/server/shadow/shadow_client.c
 +++ b/server/shadow/shadow_client.c
 @@ -31,6 +31,7 @@
@@ -74,7 +74,7 @@ index 071bd3a..f9face4 100644
  #include <freerdp/utils/gfx.h>
  #include <freerdp/channels/drdynvc.h>
  #if defined(WITH_RDPEUDP_SERVER)
-@@ -763,9 +764,36 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
+@@ -764,9 +765,36 @@ static BOOL shadow_client_post_connect(freerdp_peer* peer)
  			         "client authentication failure: %d (ClientInfo username=%s password=%s)",
  			         authStatus, Username && Username[0] ? "present" : "missing",
  			         Password && Password[0] ? "present" : "missing");

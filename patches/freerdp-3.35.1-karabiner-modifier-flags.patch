@@ -1,5 +1,5 @@
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index ffc4dcc..00c04b0 100644
+index 02cb1ce..076618b 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -37,6 +37,7 @@

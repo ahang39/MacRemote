@@ -1,8 +1,8 @@
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 6083232..75039f7 100644
+index 0792d5e..1428fc2 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
-@@ -1630,16 +1630,22 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
+@@ -1632,16 +1632,22 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
  	if (!mac->capture)
  		return -1;
  

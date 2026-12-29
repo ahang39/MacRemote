@@ -1,8 +1,8 @@
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 75039f7..744626e 100644
+index 1428fc2..879914f 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
-@@ -974,6 +974,11 @@ static void mac_shadow_cursor_send_position(macShadowSubsystem* mac, UINT64 now)
+@@ -975,6 +975,11 @@ static void mac_shadow_cursor_send_position(macShadowSubsystem* mac, UINT64 now)
  	EnterCriticalSection(&mac->clientLock);
  	const UINT64 input = mac->pointerInput;
  	LeaveCriticalSection(&mac->clientLock);
@@ -14,7 +14,7 @@ index 75039f7..744626e 100644
  	if (now - input < MAC_SHADOW_CURSOR_QUIET_MS)
  		return;
  
-@@ -1830,6 +1835,7 @@ static void mac_shadow_client_disconnect(rdpShadowSubsystem* subsystem, rdpShado
+@@ -1832,6 +1837,7 @@ static void mac_shadow_client_disconnect(rdpShadowSubsystem* subsystem, rdpShado
  		 * a later mstsc connection, including with no Karabiner installed. */
  		mac->modifiers = 0;
  		mac->buttonsDown = 0;

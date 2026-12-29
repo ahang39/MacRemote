@@ -1,8 +1,8 @@
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 7fdece8..6083232 100644
+index 87ea168..0792d5e 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
-@@ -1818,10 +1818,17 @@ static void mac_shadow_client_disconnect(rdpShadowSubsystem* subsystem, rdpShado
+@@ -1820,10 +1820,17 @@ static void mac_shadow_client_disconnect(rdpShadowSubsystem* subsystem, rdpShado
  
  	BOOL restore = FALSE;
  	EnterCriticalSection(&mac->clientLock);

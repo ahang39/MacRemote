@@ -1,5 +1,5 @@
 diff --git a/server/shadow/Mac/mac_capture.m b/server/shadow/Mac/mac_capture.m
-index d46edaa..07a3e65 100644
+index c8a4aea..1657f89 100644
 --- a/server/shadow/Mac/mac_capture.m
 +++ b/server/shadow/Mac/mac_capture.m
 @@ -19,6 +19,8 @@
@@ -9,36 +9,46 @@ index d46edaa..07a3e65 100644
 +#include "macremote_surface_geometry.h"
 +#include "macremote_capture_logical.h"
  
- #include <stdatomic.h>
+ #include <winpr/assert.h>
+ #include <winpr/cast.h>
+@@ -35,6 +37,8 @@
  
-@@ -38,6 +40,8 @@ @interface MacCaptureOutput : NSObject <SCStreamOutput, SCStreamDelegate>
- {
-   @public
- 	macCaptureConfig config;
-+	BOOL fullFrameDamage;
-+	unsigned initialFullFrames;
- 	float *audioBuffer;
- 	size_t audioBufferFrames;
- 	/* the stream ended by itself: it must not be stopped again */
-@@ -116,6 +120,17 @@ - (void)onScreen:(CMSampleBufferRef)sampleBuffer
+ @interface MacCaptureOutput : NSObject <SCStreamOutput, SCStreamDelegate>
+ @property(nonatomic) macCaptureConfig config;
++@property(nonatomic) BOOL fullFrameDamage;
++@property(nonatomic) unsigned initialFullFrames;
+ @property(nonatomic) float *audioBuffer;
+ @property(nonatomic) size_t audioBufferFrames;
+ /* the stream ended by itself: it must not be stopped again */
+@@ -63,6 +67,8 @@ static void mac_capture_log_error(const char *what, NSError *error)
+ @implementation MacCaptureOutput
+ 
+ @synthesize config = _config;
++@synthesize fullFrameDamage = _fullFrameDamage;
++@synthesize initialFullFrames = _initialFullFrames;
+ @synthesize audioBuffer = _audioBuffer;
+ @synthesize audioBufferFrames = _audioBufferFrames;
+ @synthesize stopped = _stopped;
+@@ -118,6 +124,18 @@ - (void)onScreen:(CMSampleBufferRef)sampleBuffer
  		used = 1;
  	}
  
 +	/* Scale/letterbox updates must cover the entire BGRA destination
 +	 * (source-space damage rects are insufficient here). */
-+	if (fullFrameDamage || initialFullFrames > 0)
++	if (self.fullFrameDamage || self.initialFullFrames > 0)
 +	{
-+		if (initialFullFrames > 0)
-+			initialFullFrames--;
-+		rects[0] = CGRectMake(0, 0, (CGFloat)CVPixelBufferGetWidth(frame),
-+		                      (CGFloat)CVPixelBufferGetHeight(frame));
++		if (self.initialFullFrames > 0)
++			self.initialFullFrames = self.initialFullFrames - 1;
++		const size_t frameWidth = CVPixelBufferGetWidth(frame);
++		const size_t frameHeight = CVPixelBufferGetHeight(frame);
++		rects[0] = CGRectMake(0.0, 0.0, (CGFloat)frameWidth, (CGFloat)frameHeight);
 +		used = 1;
 +	}
 +
- 	config.onFrame(config.context, frame, rects, used);
+ 	const macCaptureConfig cfg = self.config;
+ 	cfg.onFrame(cfg.context, frame, rects, used);
  
- 	if (rects != stackRects)
-@@ -301,6 +316,15 @@ BOOL mac_capture_check_access(void)
+@@ -309,6 +327,15 @@ BOOL mac_capture_check_access(void)
  		SCStreamConfiguration *streamConfig = [[SCStreamConfiguration alloc] init];
  		streamConfig.width = config->width;
  		streamConfig.height = config->height;
@@ -47,31 +57,31 @@ index d46edaa..07a3e65 100644
 +		(void)mr_capture_override_bounds(config->display, &logicalBounds);
 +		const mrSurfaceViewport viewport = mr_surface_fit(
 +		    logicalBounds.size.width, logicalBounds.size.height,
-+		    config->width, config->height);
++		    (double)config->width, (double)config->height);
 +		streamConfig.preservesAspectRatio = YES;
 +		streamConfig.destinationRect = CGRectMake(viewport.left, viewport.top,
 +		                                              viewport.width, viewport.height);
  		streamConfig.pixelFormat = kCVPixelFormatType_32BGRA;
  		streamConfig.colorSpaceName = kCGColorSpaceSRGB;
- 		streamConfig.minimumFrameInterval = CMTimeMake(1, (int32_t)MAX(config->fps, 1));
-@@ -327,6 +351,15 @@ BOOL mac_capture_check_access(void)
+ 		const UINT32 fps = (config->fps > 1) ? config->fps : 1;
+@@ -336,6 +363,15 @@ BOOL mac_capture_check_access(void)
  
  		capture->output = [[MacCaptureOutput alloc] init];
- 		capture->output->config = capture->config;
-+		capture->output->fullFrameDamage = mr_surface_scaled_capture(
+ 		capture->output.config = capture->config;
++		capture->output.fullFrameDamage = mr_surface_scaled_capture(
 +		    logicalBounds.size.width, logicalBounds.size.height,
-+		    config->width, config->height, viewport);
-+		capture->output->initialFullFrames = 3;
-+		WLog_INFO(TAG, "capture geometry: logical=%.0fx%.0f output=%ux%u viewport=%.0f,%.0f %.0fx%.0f scaled=%d",
++		    (double)config->width, (double)config->height, viewport);
++		capture->output.initialFullFrames = 3;
++		WLog_INFO(TAG, "capture geometry: logical=%.0fx%.0f output=%zux%zu viewport=%.0f,%.0f %.0fx%.0f scaled=%d",
 +		          logicalBounds.size.width, logicalBounds.size.height,
 +		          config->width, config->height,
 +		          viewport.left, viewport.top, viewport.width, viewport.height,
-+		          capture->output->fullFrameDamage ? 1 : 0);
++		          capture->output.fullFrameDamage ? 1 : 0);
  		capture->stream = [[SCStream alloc] initWithFilter:filter
  		                                     configuration:streamConfig
  		                                          delegate:capture->output];
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index 744626e..2798d93 100644
+index 879914f..1f3dbbd 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -18,6 +18,11 @@
@@ -181,7 +191,7 @@ index 744626e..2798d93 100644
  }
  
  static BOOL mac_shadow_mouse_event(macShadowSubsystem* mac, CGEventType type, CGPoint point,
-@@ -988,11 +1056,14 @@ static void mac_shadow_cursor_send_position(macShadowSubsystem* mac, UINT64 now)
+@@ -989,11 +1057,14 @@ static void mac_shadow_cursor_send_position(macShadowSubsystem* mac, UINT64 now)
  	const CGPoint where = CGEventGetLocation(event);
  	CFRelease(event);
  
@@ -201,7 +211,7 @@ index 744626e..2798d93 100644
  	const UINT32 xPos = (UINT32)MIN(MAX(x, 0.0), (CGFloat)mac->width - 1.0);
  	const UINT32 yPos = (UINT32)MIN(MAX(y, 0.0), (CGFloat)mac->height - 1.0);
  	if ((xPos == mac->common.pointerX) && (yPos == mac->common.pointerY))
-@@ -1363,6 +1434,8 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -1365,6 +1436,8 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  	const UINT32 count = mac_shadow_list_displays(monitors, ids, bounds, MAC_SHADOW_MAX_DISPLAYS);
  	if (count == 0)
  		return;
@@ -210,7 +220,7 @@ index 744626e..2798d93 100644
  
  	UINT32 selected = 0;
  	for (UINT32 x = 0; x < count; x++)
-@@ -1370,9 +1443,13 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -1372,9 +1445,13 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  		if (ids[x] == mac->display)
  			selected = x; /* the same display if it is still there */
  	}
@@ -227,7 +237,7 @@ index 744626e..2798d93 100644
  
  	WLog_INFO(TAG,
  	          "the displays changed: sharing display %" PRIu32 " (%" PRIu32 " of %" PRIu32
-@@ -1404,7 +1481,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -1406,7 +1483,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  	LeaveCriticalSection(&mac->frameLock);
  	mac->sizeWarned = FALSE;
  
@@ -236,7 +246,7 @@ index 744626e..2798d93 100644
  		WLog_ERR(TAG, "the surface could not take the new size");
  
  	/* tried again every second if this fails */
-@@ -1421,9 +1498,14 @@ static void mac_shadow_check_displays(macShadowSubsystem* mac, UINT64 now, BOOL*
+@@ -1423,9 +1500,14 @@ static void mac_shadow_check_displays(macShadowSubsystem* mac, UINT64 now, BOOL*
  	mac->displaysChecked = now;
  
  	uint32_t count = 0;
@@ -254,7 +264,7 @@ index 744626e..2798d93 100644
  		return;
  
  	mac_shadow_displays_changed(mac, lost);
-@@ -1564,13 +1646,12 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
+@@ -1566,13 +1648,12 @@ static int mac_shadow_subsystem_init(rdpShadowSubsystem* subsystem)
  	if (subsystem->selectedMonitor >= count)
  		subsystem->selectedMonitor = 0;
  

@@ -13,8 +13,8 @@ if [[ "$(uname -m)" != "$target_arch" ]]; then
   echo "Build natively on a $target_arch Mac to match third-party dependencies." >&2
   exit 2
 fi
-version="3.35.0"
-expected_commit="61927fa6a2a2176434cf9135bb70a0081da05e48"
+version="3.35.1"
+expected_commit="99feb58123c83346e5135378928383dd556ade0b"
 
 mkdir -p "$output"
 work="$(mktemp -d "$build_root/.app-build-XXXXXXXX")"
@@ -29,23 +29,23 @@ export PKG_CONFIG_PATH=""
 export MACOSX_DEPLOYMENT_TARGET=14.0
 
 patches=(
-  freerdp-3.35.0-karabiner-modifier-flags.patch
-  freerdp-3.35.0-macremote-event-filter.patch
-  freerdp-3.35.0-disconnect-key-reset.patch
-  freerdp-3.35.0-macremote-clipboard-hooks.patch
-  freerdp-3.35.0-gfx-capability-diagnostics.patch
-  freerdp-3.35.0-shadow-input-priority.patch
-  freerdp-3.35.0-mac-cursor-feedback.patch
-  freerdp-3.35.0-shadow-output-geometry.patch
-  freerdp-3.35.0-idle-capture-on-demand.patch
-  freerdp-3.35.0-scaled-dirty-tiles.patch
-  freerdp-3.35.0-mac-capture-generation.patch
-  freerdp-3.35.0-mstsc-color-depth.patch
-  freerdp-3.35.0-h264-streaming.patch
-  freerdp-3.35.0-logon-failure-notification.patch
-  freerdp-3.35.0-audio-queue-limit.patch
-  freerdp-3.35.0-ack-pacing.patch
-  freerdp-3.35.0-first-frame-geometry.patch
+  freerdp-3.35.1-karabiner-modifier-flags.patch
+  freerdp-3.35.1-macremote-event-filter.patch
+  freerdp-3.35.1-disconnect-key-reset.patch
+  freerdp-3.35.1-macremote-clipboard-hooks.patch
+  freerdp-3.35.1-gfx-capability-diagnostics.patch
+  freerdp-3.35.1-shadow-input-priority.patch
+  freerdp-3.35.1-mac-cursor-feedback.patch
+  freerdp-3.35.1-shadow-output-geometry.patch
+  freerdp-3.35.1-idle-capture-on-demand.patch
+  freerdp-3.35.1-scaled-dirty-tiles.patch
+  freerdp-3.35.1-mac-capture-generation.patch
+  freerdp-3.35.1-mstsc-color-depth.patch
+  freerdp-3.35.1-h264-streaming.patch
+  freerdp-3.35.1-logon-failure-notification.patch
+  freerdp-3.35.1-audio-queue-limit.patch
+  freerdp-3.35.1-ack-pacing.patch
+  freerdp-3.35.1-first-frame-geometry.patch
 )
 patch_fingerprint="$(
   for name in "$patches[@]"; do
@@ -154,9 +154,9 @@ cmake -S "$repo" -B "$native_build" -G Ninja \
 cmake --build "$native_build" --parallel "${MACREMOTE_BUILD_JOBS:-4}"
 ctest --test-dir "$native_build" --output-on-failure
 
-# Build clean upstream FreeRDP 3.35.0 client tree (completely isolated from server patches).
+# Build clean upstream FreeRDP 3.35.1 client tree (completely isolated from server patches).
 freerdp_client_source="${FREERDP_CLIENT_SOURCE_ROOT:-$build_root/sources/FreeRDP-$version-clean}"
-freerdp_client_build="${FREERDP_CLIENT_BUILD_ROOT:-$build_root/$target_arch/build/freerdp-client-clean}"
+freerdp_client_build="${FREERDP_CLIENT_BUILD_ROOT:-$build_root/$target_arch/build/freerdp-client-$version-clean}"
 if [[ ! -d "$freerdp_client_source/.git" ]]; then
   mkdir -p "$build_root/sources"
   git clone -q "$freerdp_source" "$freerdp_client_source"

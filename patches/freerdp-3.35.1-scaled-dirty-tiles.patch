@@ -118,7 +118,7 @@ index 0000000..ae0459a
 +}
 +#endif
 diff --git a/server/shadow/Mac/mac_shadow.c b/server/shadow/Mac/mac_shadow.c
-index f59ab72..560cdb7 100644
+index 4fd7411..5d1d12e 100644
 --- a/server/shadow/Mac/mac_shadow.c
 +++ b/server/shadow/Mac/mac_shadow.c
 @@ -49,6 +49,7 @@
@@ -129,14 +129,16 @@ index f59ab72..560cdb7 100644
  
  #define TAG SERVER_TAG("shadow.mac")
  
-@@ -931,4 +932,6 @@ static void mac_shadow_send_frame(macShadowSubsystem* mac)
+@@ -931,6 +932,8 @@ static void mac_shadow_send_frame(macShadowSubsystem* mac)
+ 
  	{
  		const RECTANGLE_16 surfaceRect = { 0, 0, (UINT16)surface->width, (UINT16)surface->height };
 +		if (mac->refreshPending)
 +			(void)region16_union_rect(&region, &region, &surfaceRect);
  		(void)region16_intersect_rect(&region, &region, &surfaceRect);
  	}
-@@ -945,17 +948,87 @@ static void mac_shadow_send_frame(macShadowSubsystem* mac)
+ 
+@@ -946,17 +949,87 @@ static void mac_shadow_send_frame(macShadowSubsystem* mac)
  		UINT32 count = 0;
  		const RECTANGLE_16* rects = region16_rects(&region, &count);
  
@@ -231,7 +233,8 @@ index f59ab72..560cdb7 100644
  	}
  
  	(void)CVPixelBufferUnlockBaseAddress(frame, kCVPixelBufferLock_ReadOnly);
-@@ -978,10 +1051,7 @@ static void mac_shadow_refresh(macShadowSubsystem* mac)
+@@ -978,11 +1051,8 @@ out:
+ 
  static void mac_shadow_refresh(macShadowSubsystem* mac)
  {
 -	const RECTANGLE_16 all = { 0, 0, (UINT16)mac->width, (UINT16)mac->height };
@@ -244,7 +247,7 @@ index f59ab72..560cdb7 100644
  
  	EnterCriticalSection(&mac->clientLock);
  	mac->cursorResend = TRUE;
-@@ -1486,6 +1556,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
+@@ -1488,6 +1558,7 @@ static void mac_shadow_displays_changed(macShadowSubsystem* mac, BOOL* lost)
  	region16_clear(&mac->pending);
  	LeaveCriticalSection(&mac->frameLock);
  	mac->sizeWarned = FALSE;
@@ -252,7 +255,7 @@ index f59ab72..560cdb7 100644
  
  	if (desktopChanged && !shadow_screen_resize(subsystem->server->screen))
  		WLog_ERR(TAG, "the surface could not take the new size");
-@@ -1572,6 +1643,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
+@@ -1574,6 +1645,7 @@ static DWORD WINAPI mac_shadow_subsystem_thread(LPVOID arg)
  					CVPixelBufferRelease(mac->frame);
  				mac->frame = nullptr;
  				region16_clear(&mac->pending);

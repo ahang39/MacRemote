@@ -1,8 +1,8 @@
 diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
-index a4a497e..9f954b1 100644
+index 40f2325..bbf98b0 100644
 --- a/server/shadow/shadow_client.c
 +++ b/server/shadow/shadow_client.c
-@@ -1043,6 +1043,17 @@ static UINT shadow_client_send_caps_confirm(RdpgfxServerContext* context, rdpSha
+@@ -1044,6 +1044,17 @@ static UINT shadow_client_send_caps_confirm(RdpgfxServerContext* context, rdpSha
  	WLog_INFO(TAG, "selected GFX caps %s [0x%08" PRIx32 "] flags=%s",
  	          rdpgfx_caps_version_str(pdu->capsSet->version), pdu->capsSet->version,
  	          rdpgfx_caps_flags_str(pdu->capsSet->flags, buffer, sizeof(buffer)));
@@ -20,7 +20,7 @@ index a4a497e..9f954b1 100644
  
  	return rc;
  }
-@@ -1700,6 +1711,13 @@ static BOOL shadow_client_send_avc444(rdpShadowClient* client, const BYTE* pSrcD
+@@ -1701,6 +1712,13 @@ static BOOL shadow_client_send_avc444(rdpShadowClient* client, const BYTE* pSrcD
  		error =
  		    wrapRdpgfxSurfaceFrameCommand(client->encoder, client->rdpgfx, cmd, cmdstart, cmdend);
  		cmd->extra = nullptr;

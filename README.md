@@ -40,7 +40,7 @@ MacRemote brings full **two-way standard RDP** to macOS in a single self-contain
 - **Opt-in `.rdp` & `rdp://` handler.** Toggle MacRemote as your default handler for `.rdp` files and `rdp://` links (or restore Windows App in one click), with confirmation prompts for untrusted hosts and no silent local drive redirection.
 - **Enterprise RD Gateway and PAA.** Connect through compatible gateways using fresh portal authorization and independently remembered Keychain credentials.
 - **In-app updates.** Sparkle checks signed GitHub Releases; choose Check for Updates in the menu bar. Install this DMG once to enable future in-app updates, including when upgrading from v0.9.0.
-- **Zero Homebrew required.** Self-contained arm64 & x86_64 macOS app bundles with isolated server and client FreeRDP 3.35.0 runtime trees.
+- **Zero Homebrew required.** Self-contained arm64 & x86_64 macOS app bundles with isolated server and client FreeRDP 3.35.1 runtime trees.
 
 ## Get started
 
@@ -103,7 +103,7 @@ These packages use a **fixed self-signed release certificate (`Ahang Open Source
 
 | | What you get |
 | --- | --- |
-| **Native RDP Server** | Standard Windows `mstsc` support, FreeRDP 3.35.0 Shadow, TLS + macOS PAM login |
+| **Native RDP Server** | Standard Windows `mstsc` support, FreeRDP 3.35.1 Shadow, TLS + macOS PAM login |
 | **Native RDP Client** | Standalone `MacRemoteClient.app` helper, Metal + VideoToolbox `AVC444v2`/`AVC420`, RDPEUDP + TCP fallback, TLS TOFU certificate trust |
 | **HiDPI display** | Server separates RDP output and Mac UI scaling (8 scale levels, 100%–200%); Client supports dynamic `disp` resize with 4K-safe HiDPI & live `1x` toggle |
 | **Per-device settings** | Remember server per-client display/audio/bandwidth preferences and client saved profiles in Keychain |
@@ -138,10 +138,10 @@ ACK latency is reported for diagnostics. The selected bandwidth profile sets the
 
 ## Under the hood
 
-- **Share this Mac (Server):** `Windows mstsc → RDP over TLS → FreeRDP 3.35.0 Shadow → ScreenCaptureKit / VideoToolbox → your logged-in Mac desktop`
-- **Connect (Client):** `MacRemoteClient.app (Metal / CoreAudio) → isolated upstream FreeRDP 3.35.0 Client → RDPEUDP / TLS → Windows or MacRemote host`
+- **Share this Mac (Server):** `Windows mstsc → RDP over TLS → FreeRDP 3.35.1 Shadow → ScreenCaptureKit / VideoToolbox → your logged-in Mac desktop`
+- **Connect (Client):** `MacRemoteClient.app (Metal / CoreAudio) → isolated upstream FreeRDP 3.35.1 Client → RDPEUDP / TLS → Windows or MacRemote host`
 
-Server and client binaries run in **separate processes** and link against **separate, isolated FreeRDP 3.35.0 build trees** inside `MacRemote.app/Contents/Frameworks/` and `MacRemote.app/Contents/Helpers/MacRemoteClient.app/Contents/Frameworks/`, ensuring zero regression on `macremote-server` and complete fault isolation.
+Server and client binaries run in **separate processes** and link against **separate, isolated FreeRDP 3.35.1 build trees** inside `MacRemote.app/Contents/Frameworks/` and `MacRemote.app/Contents/Helpers/MacRemoteClient.app/Contents/Frameworks/`, ensuring zero regression on `macremote-server` and complete fault isolation.
 
 Read the [architecture](docs/ARCHITECTURE.md), [technical decisions](docs/adr/), [test matrix](docs/TESTING.md), and [release checklist](docs/RELEASE_CHECKLIST.md).
 

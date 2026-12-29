@@ -1,8 +1,8 @@
 diff --git a/server/shadow/shadow_client.c b/server/shadow/shadow_client.c
-index 200a2b7..e4e3676 100644
+index b6ef4f9..c9536d4 100644
 --- a/server/shadow/shadow_client.c
 +++ b/server/shadow/shadow_client.c
-@@ -1673,6 +1673,8 @@ static UINT wrapRdpgfxSurfaceFrameCommand(rdpShadowEncoder* encoder, RdpgfxServe
+@@ -1674,6 +1674,8 @@ static UINT wrapRdpgfxSurfaceFrameCommand(rdpShadowEncoder* encoder, RdpgfxServe
  	start.frameId = shadow_encoder_create_frame_id(encoder);
  	/* the client acknowledges the frame id of the EndFrame PDU */
  	end.frameId = start.frameId;
@@ -11,7 +11,7 @@ index 200a2b7..e4e3676 100644
  	return IFCALLRESULT(CHANNEL_RC_OK, context->SurfaceFrameCommand, context, cmd, &start, &end);
  }
  
-@@ -3670,6 +3672,8 @@ static void shadow_client_gfx_stats(rdpShadowClient* client)
+@@ -3671,6 +3673,8 @@ static void shadow_client_gfx_stats(rdpShadowClient* client)
  			stats.inFlightMax = encoder->statsMaxInFlight;
  			stream_stats_observer(client, &stats);
  		}
@@ -20,7 +20,7 @@ index 200a2b7..e4e3676 100644
  		encoder->statsVideoBytes = 0;
  		encoder->statsVideoFrames = 0;
  		encoder->statsRefineFrames = 0;
-@@ -3690,16 +3694,16 @@ static void shadow_client_gfx_stats(rdpShadowClient* client)
+@@ -3691,16 +3695,16 @@ static void shadow_client_gfx_stats(rdpShadowClient* client)
  					          " ackRtt=%" PRIu32 "/%" PRIu32 "ms inFlight=%" PRIu32 " held=%" PRIu64,
  					          encoder->statsCodec ? encoder->statsCodec : "none", kbps, avgFps,
  					          encoder->statsLogRefineFrames, rttP50, rttP95,
@@ -40,7 +40,7 @@ index 200a2b7..e4e3676 100644
  			encoder->statsHeld = 0;
  			encoder->statsLogVideoBytes = 0;
  			encoder->statsLogVideoFrames = 0;
-@@ -3927,7 +3931,7 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+@@ -3928,7 +3932,7 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  				        : 100u;
  				timeout = MIN(timeout, rem);
  			}
@@ -49,7 +49,7 @@ index 200a2b7..e4e3676 100644
  			{
  				const UINT64 due = client->encoder->avcDrainDeadline;
  				const DWORD rem =
-@@ -4194,15 +4198,18 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
+@@ -4209,15 +4213,18 @@ static DWORD WINAPI shadow_client_thread(LPVOID arg)
  				shadow_client_get_stream_profile(client, &profile);
  				shadow_pacer_configure(&encoder->pacer, profile.pacerBytesPerSec,
  				                       profile.pacerBurstBytes, now);
