@@ -89,7 +89,7 @@ jobs:
           set -euo pipefail
           work="$(mktemp -d "$RUNNER_TEMP/ack-pacing.XXXXXX")"
           for name in h264-streaming ack-pacing; do
-            patch="$PWD/patches/freerdp-3.35.0-$name.patch"
+            patch="$PWD/patches/freerdp-3.35.1-$name.patch"
             (cd "$work" && git apply --include=server/shadow/shadow_stream_control.h \
               --include=server/shadow/shadow_startup_pacing.h "$patch")
           done
@@ -104,7 +104,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          patch="$PWD/patches/freerdp-3.35.0-scaled-dirty-tiles.patch"
+          patch="$PWD/patches/freerdp-3.35.1-scaled-dirty-tiles.patch"
           header=server/shadow/Mac/mac_scaled_dirty.h
           work="$(mktemp -d "$RUNNER_TEMP/scaled-dirty.XXXXXX")"
           (cd "$work" && git apply --include="$header" "$patch")
